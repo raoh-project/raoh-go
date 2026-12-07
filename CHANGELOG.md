@@ -4,6 +4,21 @@ The major and minor version are the version of the Raoh Specification the module
 patch part is the module's own. A section's heading is the version alone; the release on GitHub
 gives its date.
 
+## Unreleased
+
+How a Go value is read as input is public, for code that hands Go values on to another reader of
+the input model and has to read them as the decoders do. `KindOf` gives a value's `Kind`, read
+from `AsBool`, `AsString`, `AsNumber`, `AsArray`, `AsObject` and `AsBytes` and from nothing else,
+and every decoder reads its input through these; `ActualOf` gives the `actual` of a
+`type_mismatch`. A `Number` keeps the representation it was handed over in: `Text` for a
+`json.Number`, `Integer` for an integer type, `Float` for a float with its width.
+
+The kind was named separately before, and said `string` or `object` of values the decoders of
+strings and objects refuse. A decoder now names them otherwise in `actual`:
+
+- a string that is not UTF-8 is `non-UTF-8 string`, not `string`
+- a nil `map[string]any` and a nil `*JSONObject` are `unknown`, not `object`
+
 ## 0.9.0
 
 The first release. The decoders follow the Raoh Specification 0.9, and `scripts/conformance.sh`

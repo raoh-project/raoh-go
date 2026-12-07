@@ -123,6 +123,17 @@ the members in the order written, so unknown members are reported in input order
 JSON is one `invalid_format` issue at the root, under the message key `invalid_format.json`, with
 the `line` and `column` where it stopped being JSON.
 
+`raoh.KindOf(v)` says which of these a value is, and `raoh.AsBool`, `AsString`, `AsNumber`,
+`AsArray`, `AsObject` and `AsBytes` read what each holds. Every decoder reads its input through
+these and nothing else, and a value is of a kind exactly when the reader of that kind reads it, so
+code that hands Go values on to another reader of the input model, such as an adapter for a library
+in another language, reads them as the decoders do by asking the same. A string that is not UTF-8,
+a nil map and a value of any other type are `raoh.KindUnknown`, which every decoder refuses as
+`type_mismatch` with the `actual` that `raoh.ActualOf` gives. A `raoh.Number` keeps the
+representation it was handed over in, the text of a `json.Number`, an integer or a float, since
+decoders read them differently: a `float64` that is an integer is an integer to `Int64()`, where
+the text `1.0` is not.
+
 `DecodeJSONFrom` takes a limit on the bytes it reads. The value a decoder reads is built in
 memory, in proportion to the input, so a bound on the input is what bounds the memory a request
 can take; input over the limit gives an error wrapping `raoh.ErrInputTooLarge`, not issues.

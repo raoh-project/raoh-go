@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"math/big"
 	"reflect"
 	"slices"
 	"unicode/utf8"
+
+	notation199x "github.com/raoh-project/notation-199x/go"
 )
 
 // The input a decoder is handed is one of these values, and a decoder written
@@ -35,6 +38,197 @@ import (
 // These include the values encoding/json gives when it decodes into an any,
 // with or without UseNumber, and DecodeJSON gives no others: it keeps each
 // number as written, as a json.Number, and each object as a *JSONObject.
+//
+// [KindOf] says which of these a value is, and [AsBool], [AsString],
+// [AsNumber], [AsArray], [AsObject] and [AsBytes] read what each holds. Every
+// decoder reads its input through these and nothing else, so code that hands
+// Go values on to another reader of the input model reads them as the
+// decoders do by asking the same.
+
+// Kind is what a Go value is as input, as [KindOf] reads it.
+type Kind int
+
+// The kinds of input. KindMissing, KindNull and the kinds of the input model
+// are those the Raoh Specification names; KindBytes is a []byte, which only
+// [Bytes] reads; KindUnknown is a value the input model has no place for,
+// which every decoder refuses as type_mismatch, naming it as [ActualOf] does.
+const (
+	KindUnknown Kind = iota
+	KindMissing
+	KindNull
+	KindBoolean
+	KindNumber
+	KindString
+	KindArray
+	KindObject
+	KindBytes
+)
+
+// String returns the word an issue's actual uses for a value of the kind.
+func (k Kind) String() string {
+	switch k {
+	case KindMissing:
+		return "missing"
+	case KindNull:
+		return "null"
+	case KindBoolean:
+		return "boolean"
+	case KindNumber:
+		return "number"
+	case KindString:
+		return "string"
+	case KindArray:
+		return "array"
+	case KindObject:
+		return "object"
+	case KindBytes:
+		return "byte[]"
+	}
+	return "unknown"
+}
+
+// KindOf returns the kind of v. It is read from the readers of the kinds and
+// from nothing else, so v is of a kind exactly when the reader of that kind
+// reads it.
+func KindOf(v any) Kind {
+	if IsMissing(v) {
+		return KindMissing
+	}
+	if v == nil {
+		return KindNull
+	}
+	if _, ok := AsBool(v); ok {
+		return KindBoolean
+	}
+	if _, ok := AsNumber(v); ok {
+		return KindNumber
+	}
+	if _, ok := AsString(v); ok {
+		return KindString
+	}
+	if _, ok := AsArray(v); ok {
+		return KindArray
+	}
+	if _, ok := AsObject(v); ok {
+		return KindObject
+	}
+	if _, ok := AsBytes(v); ok {
+		return KindBytes
+	}
+	return KindUnknown
+}
+
+// ActualOf returns what an issue's actual says v is: the word of its kind,
+// and for a string that is not UTF-8, which is no string of the input model,
+// "non-UTF-8 string".
+func ActualOf(v any) string {
+	k := KindOf(v)
+	if _, ok := plain(v).(string); ok && k == KindUnknown {
+		return "non-UTF-8 string"
+	}
+	return k.String()
+}
+
+// AsBool returns v as a boolean if it is one: a value of any type whose
+// underlying type is bool.
+func AsBool(v any) (bool, bool) {
+	b, ok := plain(v).(bool)
+	return b, ok
+}
+
+// AsString returns v as a string if it is one: a value of any type whose
+// underlying type is string and that holds UTF-8. A Go string holding other
+// bytes is no string of the input model.
+func AsString(v any) (string, bool) {
+	s, ok := plain(v).(string)
+	if !ok || notation199x.InvalidUTF8At(s) >= 0 {
+		return "", false
+	}
+	return s, true
+}
+
+// AsArray returns v as the []any of the input model if it is an array: a
+// value of any type whose underlying type is []any, nil included.
+func AsArray(v any) ([]any, bool) {
+	a, ok := plain(v).([]any)
+	return a, ok
+}
+
+// AsBytes returns v as a []byte if it is one: a value of any type whose
+// underlying type is []byte. It is not copied.
+func AsBytes(v any) ([]byte, bool) {
+	b, ok := plain(v).([]byte)
+	return b, ok
+}
+
+// Number is a number as it was handed over: the text of a JSON number, an
+// integer, or a binary floating-point value. Decoders read the three
+// differently, and none is turned into another: a float64 that is an integer
+// is read by an integer decoder where the text of it with a fraction is not,
+// and is read by DecimalNumber with the scale of its shortest decimal, so no
+// text stands for it. Exactly one of [Number.Text], [Number.Integer] and
+// [Number.Float] answers.
+type Number struct {
+	// v is a json.Number, an int64, a uint64, a float32 or a float64.
+	v any
+}
+
+// AsNumber returns v as a Number if it is one: a json.Number, or a value of
+// any integer or float type.
+func AsNumber(v any) (Number, bool) {
+	switch n := plain(v).(type) {
+	case json.Number, int64, uint64, float32, float64:
+		return Number{n}, true
+	case int:
+		return Number{int64(n)}, true
+	case int8:
+		return Number{int64(n)}, true
+	case int16:
+		return Number{int64(n)}, true
+	case int32:
+		return Number{int64(n)}, true
+	case uint:
+		return Number{uint64(n)}, true
+	case uint8:
+		return Number{uint64(n)}, true
+	case uint16:
+		return Number{uint64(n)}, true
+	case uint32:
+		return Number{uint64(n)}, true
+	case uintptr:
+		return Number{uint64(n)}, true
+	}
+	return Number{}, false
+}
+
+// Text returns the text of a number handed over as a json.Number.
+func (n Number) Text() (string, bool) {
+	t, ok := n.v.(json.Number)
+	return string(t), ok
+}
+
+// Integer returns a number handed over as a value of an integer type.
+func (n Number) Integer() (*big.Int, bool) {
+	switch i := n.v.(type) {
+	case int64:
+		return big.NewInt(i), true
+	case uint64:
+		return new(big.Int).SetUint64(i), true
+	}
+	return nil, false
+}
+
+// Float returns a number handed over as a float32 or a float64, with the
+// number of bits of its type. A float32 is given exactly, as a float64.
+func (n Number) Float() (f float64, bits int, ok bool) {
+	switch x := n.v.(type) {
+	case float32:
+		return float64(x), 32, true
+	case float64:
+		return x, 64, true
+	}
+	return 0, 0, false
+}
 
 // JSONObject is an object with its members in the order they were written.
 // It is read only.
@@ -61,12 +255,6 @@ func AsObject(v any) (*JSONObject, bool) {
 		return &JSONObject{names, o}, true
 	}
 	return nil, false
-}
-
-// asArray returns v as the []any of the input model, if it is an array.
-func asArray(v any) ([]any, bool) {
-	a, ok := plain(v).([]any)
-	return a, ok
 }
 
 // Len returns the number of members.
@@ -186,43 +374,13 @@ func plain(v any) any {
 	return v
 }
 
-// kind names the type of an input value as an issue reports it in actual.
-func kind(v any) string {
-	switch plain(v).(type) {
-	case missingValue:
-		return "missing"
-	case nil:
-		return "null"
-	case bool:
-		return "boolean"
-	case string:
-		return "string"
-	case json.Number,
-		int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, uintptr, float32, float64:
-		return "number"
-	case []any:
-		return "array"
-	case []byte:
-		return "byte[]"
-	case *JSONObject, map[string]any:
-		return "object"
-	}
-	return "unknown"
-}
-
 // unexpected is required for a null or missing value and type_mismatch with
 // expected and actual for anything else.
 func unexpected(expected string, v any) Issue {
 	if isNull(v) {
 		return NewIssue(CodeRequired)
 	}
-	return NewIssue(CodeTypeMismatch).WithMeta("expected", expected).WithMeta("actual", kind(v))
-}
-
-// numberText returns the text of a number kept as written.
-func numberText(v any) (string, bool) {
-	n, ok := v.(json.Number)
-	return string(n), ok
+	return NewIssue(CodeTypeMismatch).WithMeta("expected", expected).WithMeta("actual", ActualOf(v))
 }
 
 // DecodeJSON parses data as JSON and decodes it with d. Text that is not JSON

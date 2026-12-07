@@ -11,7 +11,7 @@ type BoolDecoder struct {
 // Bool returns a decoder of a boolean.
 func Bool() BoolDecoder {
 	return newBool(scalar[bool]{read: func(in any) (bool, *Issue) {
-		b, ok := plain(in).(bool)
+		b, ok := AsBool(in)
 		if !ok {
 			i := unexpected("boolean", in)
 			return false, &i

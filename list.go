@@ -30,7 +30,7 @@ func newList[T any](element Decoder[any, T], s scalar[[]T]) ListDecoder[T] {
 		refuseZeroValue()
 	}
 	return ListDecoder[T]{Decoder[any, []T]{func(in any, at Path) outcome[[]T] {
-		items, ok := asArray(in)
+		items, ok := AsArray(in)
 		if !ok {
 			return s.typeIssue(unexpected("array", in), at)
 		}

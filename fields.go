@@ -33,7 +33,7 @@ func (d Decoder[I, T]) valid() bool { return d.run != nil }
 
 // notAnObject is type_mismatch with expected object, for a required field.
 func (d Decoder[I, T]) notAnObject(in any, at Path) outcome[T] {
-	return invalid[T](NewIssue(CodeTypeMismatch).WithMeta("expected", "object").WithMeta("actual", kind(in)).At(at))
+	return invalid[T](NewIssue(CodeTypeMismatch).WithMeta("expected", "object").WithMeta("actual", ActualOf(in)).At(at))
 }
 
 // notAnObject is nil: an optional field reads an input that is not an object

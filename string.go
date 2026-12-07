@@ -33,8 +33,8 @@ type StringDecoder struct {
 // puts U+FFFD in place of those bytes.
 func String() StringDecoder {
 	return newString(scalar[string]{read: func(in any) (string, *Issue) {
-		s, ok := plain(in).(string)
-		if !ok || notation199x.InvalidUTF8At(s) >= 0 {
+		s, ok := AsString(in)
+		if !ok {
 			i := unexpected("string", in)
 			return "", &i
 		}
