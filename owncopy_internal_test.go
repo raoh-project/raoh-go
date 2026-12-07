@@ -24,7 +24,7 @@ func TestAnOwnCopyIsEqualAndSharesNothing(t *testing.T) {
 		}
 		var slow any
 		if v != nil {
-			slow = deepCopy(reflect.ValueOf(v)).Interface()
+			slow = deepCopy(reflect.ValueOf(v), nil).Interface()
 		}
 		if !reflect.DeepEqual(got, slow) {
 			t.Errorf("ownCopy(%#v) is %#v, and the copy through reflect %#v", v, got, slow)

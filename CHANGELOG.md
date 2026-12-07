@@ -19,6 +19,14 @@ strings and objects refuse. A decoder now names them otherwise in `actual`:
 - a string that is not UTF-8 is `non-UTF-8 string`, not `string`
 - a nil `map[string]any` and a nil `*JSONObject` are `unknown`, not `object`
 
+A message writes a metadata value by what it holds and calls none of its methods. It used to call
+the `String` method of a type of the program's, which could panic or say anything; now a named
+string is written as its text, and a struct or a pointer of the program's as its type's name,
+`<main.Point>`. This package's values and a `time.Time` are written as before. A slice or map
+that holds itself used to recurse until the stack ran out, which no `recover` reaches: a message
+writes it as `<cycle>`, and `WithMeta` refuses it with a panic, as it does a tree deeper than 1000.
+A message goes 16 deep and writes at most 1000 values, and writes `…` past either.
+
 ## 0.9.0
 
 The first release. The decoders follow the Raoh Specification 0.9, and `scripts/conformance.sh`

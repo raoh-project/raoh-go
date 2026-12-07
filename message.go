@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Resolver writes the sentence for an issue that has no custom message.
@@ -209,10 +210,36 @@ func isPlaceholderName(name string) bool {
 	return true
 }
 
+// The most values one message writes of a metadata value, and how deep it goes
+// into values held in values; past either, what is left is written "…".
+const (
+	messageFormValues = 1000
+	messageFormDepth  = 16
+)
+
 // display writes a metadata value as Java's String.valueOf writes the value
 // Raoh for Java holds: strings without quotes, lists as [a, b], maps as
 // {k=v}, a float as Double.toString does, and a decimal as written.
+//
+// It calls no method of a type of the program's: what a String method gives
+// is code, which could panic, never return, or say anything. This package's
+// values and a time.Time are written as their own types write them; any other
+// value by its kind, a named string as its text and a slice as a list; and a
+// value whose kind holds nothing a message writes, a struct, a pointer, a
+// func or a chan, as its type's name, <main.Point>. A slice or map held in
+// itself is <cycle>.
 func display(v any) string {
+	f := messageForm{left: messageFormValues}
+	return f.write(v)
+}
+
+type messageForm struct {
+	left    int
+	holders []holder
+}
+
+func (f *messageForm) write(v any) string {
+	f.left--
 	switch x := v.(type) {
 	case nil:
 		return "null"
@@ -228,9 +255,21 @@ func display(v any) string {
 		return x.String()
 	case bool:
 		return strconv.FormatBool(x)
+	case temporalValue:
+		return x.String()
+	case URI:
+		return x.String()
+	case UUID:
+		return x.String()
+	case time.Time:
+		return x.String()
 	}
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
+	case reflect.Bool:
+		return strconv.FormatBool(rv.Bool())
+	case reflect.String:
+		return rv.String()
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return strconv.FormatInt(rv.Int(), 10)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
@@ -239,29 +278,51 @@ func display(v any) string {
 		return floatToString(float32(rv.Float()))
 	case reflect.Float64:
 		return doubleToString(rv.Float())
-	case reflect.Slice, reflect.Array:
-		items := make([]string, rv.Len())
-		for i := range items {
-			items[i] = display(rv.Index(i).Interface())
-		}
-		return "[" + strings.Join(items, ", ") + "]"
-	case reflect.Map:
-		keys := rv.MapKeys()
-		names := make([]string, len(keys))
-		byName := map[string]reflect.Value{}
-		for i, k := range keys {
-			names[i] = display(k.Interface())
-			byName[names[i]] = k
-		}
-		slices.Sort(names)
-		entries := make([]string, len(names))
-		for i, n := range names {
-			entries[i] = n + "=" + display(rv.MapIndex(byName[n]).Interface())
-		}
-		return "{" + strings.Join(entries, ", ") + "}"
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return f.held(rv)
 	}
-	if s, ok := v.(interface{ String() string }); ok {
-		return s.String()
+	return "<" + rv.Type().String() + ">"
+}
+
+// held writes a slice, an array or a map, and the values it holds.
+func (f *messageForm) held(rv reflect.Value) string {
+	var at holder
+	if rv.Kind() != reflect.Array && rv.Len() > 0 {
+		at = holderOf(rv)
+		if slices.Contains(f.holders, at) {
+			return "<cycle>"
+		}
 	}
-	return reflect.ValueOf(v).String()
+	if len(f.holders) >= messageFormDepth {
+		return "…"
+	}
+	f.holders = append(f.holders, at)
+	defer func() { f.holders = f.holders[:len(f.holders)-1] }()
+	var parts []string
+	if rv.Kind() != reflect.Map {
+		for i := range rv.Len() {
+			if f.left <= 0 {
+				parts = append(parts, "…")
+				break
+			}
+			parts = append(parts, f.write(rv.Index(i).Interface()))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	keys := rv.MapKeys()
+	names := make([]string, len(keys))
+	byName := map[string]reflect.Value{}
+	for i, k := range keys {
+		names[i] = f.write(k.Interface())
+		byName[names[i]] = k
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		if f.left <= 0 {
+			parts = append(parts, "…")
+			break
+		}
+		parts = append(parts, n+"="+f.write(rv.MapIndex(byName[n]).Interface()))
+	}
+	return "{" + strings.Join(parts, ", ") + "}"
 }

@@ -68,7 +68,13 @@ func (i Issue) WithMessageKey(key string) Issue {
 // afterwards does not change the issue, and Meta hands out copies of its own.
 // A struct or a pointer in the tree, such as a time.Time, is a value of the
 // caller's, held as it was given: the issue copies a struct as Go assigns it
-// and does not copy what a pointer or a struct's fields refer to.
+// and does not copy what a pointer or a struct's fields refer to. A slice or
+// map that holds itself, which no copy can, panics, as does a tree deeper than
+// 1000.
+//
+// A message writes each value by what it holds and calls none of its
+// methods: a value of the program's type whose kind holds nothing a message
+// writes, a struct or a pointer, is written as its type's name.
 func (i Issue) WithMeta(key string, value any) Issue {
 	m := maps.Clone(i.meta)
 	if m == nil {
@@ -159,7 +165,18 @@ func (i Issue) metaIn(r Resolver) map[string]any {
 // caller's. A struct or a pointer is given as it is (see Issue.WithMeta). The
 // copy is equal to v, a nil slice or map staying nil, whichever way it is
 // made: a test holds the paths without reflect to what deepCopy gives.
+//
+// A slice or map that holds itself has no finite copy, and is refused with a
+// panic, as is a tree deeper than metaDepth: copying either would run until
+// the stack, which no recover reaches, ran out.
 func ownCopy(v any) any {
+	return copyHeld(v, nil)
+}
+
+// metaDepth is how deep metadata may nest.
+const metaDepth = 1000
+
+func copyHeld(v any, holders []holder) any {
 	switch x := v.(type) {
 	case nil, string, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64,
 		float32, float64, Decimal, temporalValue:
@@ -171,48 +188,52 @@ func ownCopy(v any) any {
 		if x == nil {
 			return x
 		}
+		inner := entered(reflect.ValueOf(x), holders)
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			out[k] = ownCopy(e)
+			out[k] = copyHeld(e, inner)
 		}
 		return out
 	case []any:
 		if x == nil {
 			return x
 		}
+		inner := entered(reflect.ValueOf(x), holders)
 		out := make([]any, len(x))
 		for n, e := range x {
-			out[n] = ownCopy(e)
+			out[n] = copyHeld(e, inner)
 		}
 		return out
 	}
-	return deepCopy(reflect.ValueOf(v)).Interface()
+	return deepCopy(reflect.ValueOf(v), holders).Interface()
 }
 
-func deepCopy(v reflect.Value) reflect.Value {
+func deepCopy(v reflect.Value, holders []holder) reflect.Value {
 	switch v.Kind() {
 	case reflect.Slice:
 		if v.IsNil() {
 			return v
 		}
+		inner := entered(v, holders)
 		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
 		for i := range v.Len() {
-			out.Index(i).Set(deepCopy(v.Index(i)))
+			out.Index(i).Set(deepCopy(v.Index(i), inner))
 		}
 		return out
 	case reflect.Array:
 		out := reflect.New(v.Type()).Elem()
 		for i := range v.Len() {
-			out.Index(i).Set(deepCopy(v.Index(i)))
+			out.Index(i).Set(deepCopy(v.Index(i), holders))
 		}
 		return out
 	case reflect.Map:
 		if v.IsNil() {
 			return v
 		}
+		inner := entered(v, holders)
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
 		for it := v.MapRange(); it.Next(); {
-			out.SetMapIndex(it.Key(), deepCopy(it.Value()))
+			out.SetMapIndex(it.Key(), deepCopy(it.Value(), inner))
 		}
 		return out
 	case reflect.Interface:
@@ -220,11 +241,42 @@ func deepCopy(v reflect.Value) reflect.Value {
 			return v
 		}
 		out := reflect.New(v.Type()).Elem()
-		out.Set(deepCopy(v.Elem()))
+		out.Set(deepCopy(v.Elem(), holders))
 		return out
 	default:
 		return v
 	}
+}
+
+// holder is a slice or a map that values are held in: where it starts, and
+// how many it holds, since a shorter slice of the same array is another.
+type holder struct {
+	at  uintptr
+	len int
+}
+
+// holderOf is v as a holder.
+func holderOf(v reflect.Value) holder {
+	return holder{v.Pointer(), v.Len()}
+}
+
+// entered is holders with the slice or map v, which ownCopy is copying the
+// values of, beside the ones it is copying them inside. It panics where v is
+// one of those, or they are metaDepth already. An empty slice holds nothing to
+// be inside, and shares its address with other empty slices, so it is not
+// one.
+func entered(v reflect.Value, holders []holder) []holder {
+	if v.Len() == 0 {
+		return holders
+	}
+	at := holderOf(v)
+	if slices.Contains(holders, at) {
+		panic("raoh: metadata holds itself, and no copy of it is finite")
+	}
+	if len(holders) >= metaDepth {
+		panic("raoh: metadata nests deeper than " + strconv.Itoa(metaDepth))
+	}
+	return append(holders[:len(holders):len(holders)], at)
 }
 
 // CustomMessage returns the message given with [Issue.WithMessage], if there
