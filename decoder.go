@@ -278,6 +278,8 @@ func (d Decoder[I, T]) Pipe[U any](next Decoder[T, U]) Decoder[I, U] {
 func (d Decoder[I, T]) Refine(ok func(T) bool, code, message string) Decoder[I, T] {
 	d.requireRun("Decoder.Refine")
 	requireArgument(ok != nil, "Decoder.Refine", "ok")
+	requireText(code, "an issue's code")
+	requireText(message, "an issue's message")
 	return Decoder[I, T]{func(in I, at Path) outcome[T] {
 		o := d.run(in, at)
 		if o.failed() || ok(o.value) {
@@ -294,6 +296,8 @@ func (d Decoder[I, T]) RefineWithMeta(ok func(T) bool, code, message string, met
 	d.requireRun("Decoder.RefineWithMeta")
 	requireArgument(ok != nil, "Decoder.RefineWithMeta", "ok")
 	requireArgument(meta != nil, "Decoder.RefineWithMeta", "meta")
+	requireText(code, "an issue's code")
+	requireText(message, "an issue's message")
 	return Decoder[I, T]{func(in I, at Path) outcome[T] {
 		o := d.run(in, at)
 		if o.failed() || ok(o.value) {

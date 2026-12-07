@@ -30,6 +30,7 @@ func (d EnumDecoder[T]) Message(message string) EnumDecoder[T] {
 	if d.with == nil {
 		panic("raoh: EnumDecoder.Message needs a receiver that is not the zero EnumDecoder")
 	}
+	requireText(message, "a message")
 	return EnumDecoder[T]{d.with(&message), d.with}
 }
 
@@ -48,7 +49,7 @@ func EnumOf[T any](values map[string]T) EnumDecoder[T] {
 func EnumOfWith[T any](values map[string]T, stringDecoder DecoderOf[string]) EnumDecoder[T] {
 	folded := make(map[string]T, len(values))
 	for name, v := range values {
-		key := asciiLower(name)
+		key := asciiLower(requireText(name, "an enum name"))
 		if _, dup := folded[key]; dup {
 			panic(fmt.Sprintf("raoh: enum names equal to %q under ASCII case folding appear twice", key))
 		}
@@ -97,6 +98,7 @@ func (d LiteralDecoder) Message(message string) LiteralDecoder {
 	if d.with == nil {
 		panic("raoh: LiteralDecoder.Message needs a receiver that is not the zero LiteralDecoder")
 	}
+	requireText(message, "a message")
 	return LiteralDecoder{d.with(&message), d.with}
 }
 
@@ -111,6 +113,7 @@ func Literal(expected string) LiteralDecoder {
 // value it returns compared with expected. What stringDecoder reports is
 // reported as it is.
 func LiteralWith(expected string, stringDecoder DecoderOf[string]) LiteralDecoder {
+	requireText(expected, "the literal")
 	str := decoderOf(stringDecoder, "LiteralWith", "stringDecoder")
 	with := func(message *string) Decoder[any, string] {
 		return Decoder[any, string]{func(in any, at Path) outcome[string] {
@@ -133,7 +136,7 @@ type variant[T any] struct {
 
 // Variant returns the choice of [Discriminate] that tag names, decoded with d.
 func Variant[T any](tag string, d DecoderOf[T]) variant[T] {
-	return variant[T]{tag, decoderOf(d, "Variant", "d")}
+	return variant[T]{requireText(tag, "a variant tag"), decoderOf(d, "Variant", "d")}
 }
 
 // Discriminate returns a decoder of an object whose member tagField names the
@@ -166,7 +169,7 @@ func Discriminate[T any](tagField string, variants ...variant[T]) Decoder[any, T
 func DiscriminateWith[T any](tagField string, tagDecoder DecoderOf[string], variants map[string]DecoderOf[T]) Decoder[any, T] {
 	byTag := make(map[string]Decoder[any, T], len(variants))
 	for tag, d := range variants {
-		byTag[tag] = decoderOf(d, "DiscriminateWith", "each variant")
+		byTag[requireText(tag, "a variant tag")] = decoderOf(d, "DiscriminateWith", "each variant")
 	}
 	return discriminate(tagField, memberTag(tagField, decoderOf(tagDecoder, "DiscriminateWith", "tagDecoder")), byTag)
 }
@@ -180,7 +183,7 @@ func DiscriminateWith[T any](tagField string, tagDecoder DecoderOf[string], vari
 func DiscriminateBy[T any](tagField string, tagDecoder DecoderOf[string], variants map[string]DecoderOf[T]) Decoder[any, T] {
 	byTag := make(map[string]Decoder[any, T], len(variants))
 	for tag, d := range variants {
-		byTag[tag] = decoderOf(d, "DiscriminateBy", "each variant")
+		byTag[requireText(tag, "a variant tag")] = decoderOf(d, "DiscriminateBy", "each variant")
 	}
 	return discriminate(tagField, decoderOf(tagDecoder, "DiscriminateBy", "tagDecoder"), byTag)
 }
@@ -193,6 +196,7 @@ func memberTag(tagField string, tagDecoder Decoder[any, string]) Decoder[any, st
 // discriminate reads the tag with tag, which is given the whole input, and
 // decodes the input with the variant it names.
 func discriminate[T any](tagField string, tag Decoder[any, string], byTag map[string]Decoder[any, T]) Decoder[any, T] {
+	requireText(tagField, "the tag field")
 	allowed := make([]string, 0, len(byTag))
 	for tag := range byTag {
 		allowed = append(allowed, tag)
@@ -206,6 +210,6 @@ func discriminate[T any](tagField string, tag Decoder[any, string], byTag map[st
 		if d, ok := byTag[t.value]; ok {
 			return d.run(in, at)
 		}
-		return invalid[T](NewIssue(CodeNotAllowed).WithMeta("allowed", allowed).At(at.Key(tagField)))
+		return invalid[T](NewIssue(CodeNotAllowed).WithMeta("allowed", allowed).At(at.key(tagField)))
 	}}
 }

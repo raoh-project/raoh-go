@@ -124,6 +124,7 @@ func (d StringDecoder) Length(n int) StringDecoder {
 // StartsWith requires the string to start with prefix: invalid_format with
 // prefix.
 func (d StringDecoder) StartsWith(prefix string) StringDecoder {
+	requireText(prefix, "the prefix")
 	return d.require(
 		func(v string) bool { return strings.HasPrefix(v, prefix) },
 		func(string) Issue {
@@ -134,6 +135,7 @@ func (d StringDecoder) StartsWith(prefix string) StringDecoder {
 // EndsWith requires the string to end with suffix: invalid_format with
 // suffix.
 func (d StringDecoder) EndsWith(suffix string) StringDecoder {
+	requireText(suffix, "the suffix")
 	return d.require(
 		func(v string) bool { return strings.HasSuffix(v, suffix) },
 		func(string) Issue {
@@ -144,6 +146,7 @@ func (d StringDecoder) EndsWith(suffix string) StringDecoder {
 // Contains requires the string to contain substring: invalid_format with
 // substring.
 func (d StringDecoder) Contains(substring string) StringDecoder {
+	requireText(substring, "the substring")
 	return d.require(
 		func(v string) bool { return strings.Contains(v, substring) },
 		func(string) Issue {
@@ -154,7 +157,7 @@ func (d StringDecoder) Contains(substring string) StringDecoder {
 // OneOf requires one of allowed: not_allowed with allowed sorted by code
 // point, and actual. It panics when a string is repeated.
 func (d StringDecoder) OneOf(allowed ...string) StringDecoder {
-	sorted := sortedDistinct(allowed)
+	sorted := sortedDistinct(requireTexts(allowed, "an allowed string"))
 	return d.require(
 		func(v string) bool { _, ok := slices.BinarySearch(sorted, v); return ok },
 		func(v string) Issue {
@@ -253,7 +256,7 @@ func (d StringDecoder) CUID() StringDecoder {
 // it, so the time a match takes is linear in the length of the value whatever
 // the pattern.
 func (d StringDecoder) Pattern(pattern string) StringDecoder {
-	read := compilePattern(pattern)
+	read := compilePattern(requireText(pattern, "the pattern"))
 	return d.require(read.Matches, func(string) Issue {
 		return NewIssue(CodeInvalidFormat).WithMeta("pattern", pattern)
 	})
@@ -358,6 +361,7 @@ func newConversion[T any](s scalar[string], key string, convert func(string) (T,
 // Message gives the issue a string that does not convert is reported with a
 // custom message.
 func (c Conversion[T]) Message(message string) Conversion[T] {
+	requireText(message, "a message")
 	c.message = &message
 	c.Decoder = c.build()
 	return c

@@ -196,9 +196,23 @@ func (l ListDecoder[T]) unique(key func(T) any) ListDecoder[T] {
 		if len(repeated) == 0 {
 			return nil
 		}
-		i := NewIssue(CodeDuplicateElement).WithMeta("duplicates", repeated)
+		i := NewIssue(CodeDuplicateElement).WithMeta("duplicates", describedAll(repeated))
 		return &i
 	})
+}
+
+// describedAll is items as metadata holds them: items itself, or, where one
+// of them holds a string that is not UTF-8, the list of what [described] makes
+// of each.
+func describedAll[T any](items []T) any {
+	if textOnly(reflect.ValueOf(items), nil) {
+		return items
+	}
+	out := make([]any, len(items))
+	for n, item := range items {
+		out[n] = described(item)
+	}
+	return out
 }
 
 func duplicates[T any](items []T, key func(T) any) []T {
@@ -246,7 +260,7 @@ func newDict[T any](value Decoder[any, T], s scalar[map[string]T]) DictDecoder[T
 		values := make(map[string]T, len(m.names))
 		var issues Issues
 		for _, name := range m.names {
-			o := value.run(m.values[name], at.Key(name))
+			o := value.run(m.values[name], at.key(name))
 			if o.err != nil {
 				return failAs[map[string]T](o)
 			}

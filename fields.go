@@ -44,11 +44,12 @@ func (s OptionalSource[T]) valid() bool { return s.d.run != nil }
 
 func toPart[T any](name string, src FieldSource[T]) part[T] {
 	requireArgument(src != nil && src.valid(), "Field", "src")
+	requireText(name, "a field name")
 	return func(in any, m *JSONObject, at Path) outcome[T] {
 		if m == nil {
-			return src.notAnObject(in, at.Key(name))
+			return src.notAnObject(in, at.key(name))
 		}
-		return src.decodeAt(m.member(name), at.Key(name))
+		return src.decodeAt(m.member(name), at.key(name))
 	}
 }
 
@@ -145,7 +146,7 @@ func read[T any](c *collector, p part[T], in any, m *JSONObject, at Path) T {
 func (c *collector) unknown(m *JSONObject, at Path, names []string) {
 	for _, k := range m.names {
 		if !slices.Contains(names, k) {
-			c.issues.appendInPlace(unknownMember(k, at.Key(k)))
+			c.issues.appendInPlace(unknownMember(k, at.key(k)))
 		}
 	}
 }

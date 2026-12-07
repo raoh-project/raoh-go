@@ -3,6 +3,7 @@ package raoh
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -92,6 +93,20 @@ func ParseProperties(text string) (*Messages, error) {
 	return &Messages{templates: templates}, nil
 }
 
+// allText is an error naming a key or template of templates that is not
+// UTF-8, as no sentence of an issue can be.
+func allText(templates map[string]string) error {
+	for k, t := range templates {
+		if !isText(k) {
+			return fmt.Errorf("raoh: the message key %q is not UTF-8", k)
+		}
+		if !isText(t) {
+			return fmt.Errorf("raoh: the template of %s is not UTF-8", k)
+		}
+	}
+	return nil
+}
+
 // FallingBackTo returns m with parent beneath its last layer, as a locale's
 // file sits over its parent's.
 func (m *Messages) FallingBackTo(parent *Messages) *Messages {
@@ -104,6 +119,9 @@ func (m *Messages) FallingBackTo(parent *Messages) *Messages {
 // WithOverrides returns a layer of overrides, keyed by message key or code,
 // over m.
 func (m *Messages) WithOverrides(overrides map[string]string) *Messages {
+	if err := allText(overrides); err != nil {
+		panic(err.Error())
+	}
 	return &Messages{templates: maps.Clone(overrides), parent: m}
 }
 

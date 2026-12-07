@@ -50,6 +50,7 @@ func inputs(t *testing.T) []struct {
 		{"array", []any{"x"}, raoh.KindArray, "array"},
 		{"empty map", map[string]any{}, raoh.KindObject, "object"},
 		{"nil map", map[string]any(nil), raoh.KindUnknown, "unknown"},
+		{"map with a non-UTF-8 key", map[string]any{"\xff": 1}, raoh.KindUnknown, "map with a non-UTF-8 key"},
 		{"JSONObject", written, raoh.KindObject, "object"},
 		{"nil JSONObject", (*raoh.JSONObject)(nil), raoh.KindUnknown, "unknown"},
 		{"bytes", []byte{1}, raoh.KindBytes, "byte[]"},

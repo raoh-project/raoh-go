@@ -23,7 +23,7 @@ func Strict[T any](d DecoderOf[T], fields ...string) Decoder[any, T] {
 	dec := decoderOf(d, "Strict", "d")
 	known := make(map[string]struct{}, len(fields))
 	for _, f := range fields {
-		known[f] = struct{}{}
+		known[requireText(f, "a known field")] = struct{}{}
 	}
 	return Decoder[any, T]{func(in any, at Path) outcome[T] {
 		// The members are read before d runs, so what d does to the input does
@@ -53,7 +53,7 @@ func Strict[T any](d DecoderOf[T], fields ...string) Decoder[any, T] {
 			if _, ok := known[k]; ok {
 				continue
 			}
-			p := at.Key(k)
+			p := at.key(k)
 			if !slices.ContainsFunc(reported[k], p.Equal) {
 				unknown.appendInPlace(unknownMember(k, p))
 			}

@@ -120,11 +120,19 @@ func KindOf(v any) Kind {
 
 // ActualOf returns what an issue's actual says v is: the word of its kind,
 // and for a string that is not UTF-8, which is no string of the input model,
-// "non-UTF-8 string".
+// "non-UTF-8 string", and for a map[string]any with a key that is not UTF-8,
+// "map with a non-UTF-8 key".
 func ActualOf(v any) string {
 	k := KindOf(v)
-	if _, ok := plain(v).(string); ok && k == KindUnknown {
-		return "non-UTF-8 string"
+	if k == KindUnknown {
+		switch x := plain(v).(type) {
+		case string:
+			return "non-UTF-8 string"
+		case map[string]any:
+			if x != nil {
+				return "map with a non-UTF-8 key"
+			}
+		}
 	}
 	return k.String()
 }
@@ -238,7 +246,9 @@ type JSONObject struct {
 }
 
 // AsObject returns v as a JSONObject if v is an object: a *JSONObject as it
-// is, or a map[string]any with its members in the order of Go strings.
+// is, or a map[string]any with its members in the order of Go strings. A map
+// with a key that is not UTF-8 is no object of the input model, whose member
+// names are text, as a string that is not UTF-8 is no string of it.
 func AsObject(v any) (*JSONObject, bool) {
 	switch o := plain(v).(type) {
 	case *JSONObject:
@@ -249,6 +259,9 @@ func AsObject(v any) (*JSONObject, bool) {
 		}
 		names := make([]string, 0, len(o))
 		for k := range o {
+			if !isText(k) {
+				return nil, false
+			}
 			names = append(names, k)
 		}
 		slices.Sort(names)

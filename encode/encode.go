@@ -27,6 +27,7 @@ import (
 	"reflect"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/raoh-project/raoh-go"
 	"github.com/raoh-project/raoh-go/internal/hashable"
@@ -38,6 +39,15 @@ import (
 func requireArgument(ok bool, constructor, argument string) {
 	if !ok {
 		panic(fmt.Sprintf("raoh/encode: %s needs %s that is not nil", constructor, argument))
+	}
+}
+
+// requireText panics, when an encoder is built, if a name it writes is not
+// UTF-8: JSON names are text, and encoding/json would write such a name with
+// U+FFFD in place of its bytes, another name than the one given.
+func requireText(s, what string) {
+	if !utf8.ValidString(s) {
+		panic(fmt.Sprintf("raoh/encode: %s is not UTF-8: %q", what, s))
 	}
 }
 
@@ -150,6 +160,7 @@ func EnumOf[T comparable](names map[string]T) Encoder[T, string] {
 	}
 	byValue := make(map[T]string, len(names))
 	for name, v := range names {
+		requireText(name, "an enum name")
 		if other, dup := byValue[v]; dup {
 			panic(fmt.Sprintf("raoh/encode: %q and %q name the same value", other, name))
 		}
@@ -263,6 +274,7 @@ func Object[T any](entries ...Entry[T]) Encoder[T, map[string]any] {
 		if e.emit == nil {
 			panic("raoh/encode: Object needs each entry to be one a property function made, not the zero Entry")
 		}
+		requireText(e.key, "an object key")
 		if first, ok := owner[e.key]; ok {
 			panic(fmt.Sprintf("raoh/encode: object key %q is owned by entries %d and %d", e.key, first, n))
 		}
@@ -334,7 +346,9 @@ func Variant[S any](tag string, enc Encoder[S, map[string]any]) variant {
 func Discriminate[T any](tagField string, variants ...variant) Encoder[T, map[string]any] {
 	byType := make(map[reflect.Type]variant, len(variants))
 	tags := map[string]bool{}
+	requireText(tagField, "the tag field")
 	for _, v := range variants {
+		requireText(v.tag, "a variant tag")
 		if _, dup := byType[v.typ]; dup {
 			panic(fmt.Sprintf("raoh/encode: duplicate variant for %v", v.typ))
 		}

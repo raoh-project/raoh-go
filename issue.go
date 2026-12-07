@@ -2,6 +2,7 @@ package raoh
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -50,13 +51,17 @@ type candidate struct {
 // NewIssue returns an issue with code at the root, with the code as its
 // message key. Returned from a function given to AndThen, it is moved to the
 // path the decoder is at.
+//
+// An issue holds only text: NewIssue, WithMessageKey, WithMessage and WithMeta
+// panic on a string that is not UTF-8.
 func NewIssue(code string) Issue {
+	requireText(code, "an issue's code")
 	return Issue{code: code, messageKey: code}
 }
 
 // WithMessageKey returns i with key naming the check that produced it.
 func (i Issue) WithMessageKey(key string) Issue {
-	i.messageKey = key
+	i.messageKey = requireText(key, "an issue's message key")
 	return i
 }
 
@@ -80,7 +85,7 @@ func (i Issue) WithMeta(key string, value any) Issue {
 	if m == nil {
 		m = map[string]any{}
 	}
-	m[key] = ownCopy(value)
+	m[requireText(key, "a metadata key")] = ownCopy(value)
 	i.meta = m
 	return i
 }
@@ -96,7 +101,7 @@ func (i Issue) withMetaMap(meta map[string]any) Issue {
 // WithMessage returns i with message as its sentence in every language, in
 // place of the catalogue's.
 func (i Issue) WithMessage(message string) Issue {
-	i.customMessage = message
+	i.customMessage = requireText(message, "an issue's message")
 	i.hasCustom = true
 	return i
 }
@@ -168,7 +173,8 @@ func (i Issue) metaIn(r Resolver) map[string]any {
 //
 // A slice or map that holds itself has no finite copy, and is refused with a
 // panic, as is a tree deeper than metaDepth: copying either would run until
-// the stack, which no recover reaches, ran out.
+// the stack, which no recover reaches, ran out. So is a string, or a map key,
+// that is not UTF-8, which no issue can say.
 func ownCopy(v any) any {
 	return copyHeld(v, nil)
 }
@@ -178,7 +184,11 @@ const metaDepth = 1000
 
 func copyHeld(v any, holders []holder) any {
 	switch x := v.(type) {
-	case nil, string, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64,
+	case string:
+		// v as it was given, so that the string is not boxed again.
+		metaText(x)
+		return v
+	case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64,
 		float32, float64, Decimal, temporalValue:
 		// Nothing in these can be changed through the issue.
 		return v
@@ -191,7 +201,7 @@ func copyHeld(v any, holders []holder) any {
 		inner := entered(reflect.ValueOf(x), holders)
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			out[k] = copyHeld(e, inner)
+			out[metaText(k)] = copyHeld(e, inner)
 		}
 		return out
 	case []any:
@@ -233,9 +243,12 @@ func deepCopy(v reflect.Value, holders []holder) reflect.Value {
 		inner := entered(v, holders)
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
 		for it := v.MapRange(); it.Next(); {
-			out.SetMapIndex(it.Key(), deepCopy(it.Value(), inner))
+			out.SetMapIndex(deepCopy(it.Key(), inner), deepCopy(it.Value(), inner))
 		}
 		return out
+	case reflect.String:
+		metaText(v.String())
+		return v
 	case reflect.Interface:
 		if v.IsNil() {
 			return v
@@ -246,6 +259,70 @@ func deepCopy(v reflect.Value, holders []holder) reflect.Value {
 	default:
 		return v
 	}
+}
+
+// metaText is s, which metadata holds, refused with a panic where it is not
+// UTF-8.
+func metaText(s string) string {
+	if !isText(s) {
+		panic(fmt.Sprintf("raoh: metadata holds a string that is not UTF-8: %q", s))
+	}
+	return s
+}
+
+// described is v, a value a decoder gave, as metadata holds it: v itself, or,
+// where a string v holds is not UTF-8, which no issue can say, the words
+// "non-UTF-8 string" in its place, as ActualOf names such an input. A string
+// held in a struct or behind a pointer is the caller's, held as it was given,
+// and not read.
+func described(v any) any {
+	if textOnly(reflect.ValueOf(v), nil) {
+		return v
+	}
+	return nonUTF8String
+}
+
+// nonUTF8String is what names a value holding a string that is not UTF-8.
+const nonUTF8String = "non-UTF-8 string"
+
+// textOnly is whether every string v holds where deepCopy reads it is UTF-8.
+// A slice or map met again inside itself is left to deepCopy, which refuses it.
+func textOnly(v reflect.Value, holders []holder) bool {
+	switch v.Kind() {
+	case reflect.String:
+		return isText(v.String())
+	case reflect.Interface:
+		return v.IsNil() || textOnly(v.Elem(), holders)
+	case reflect.Array:
+		for i := range v.Len() {
+			if !textOnly(v.Index(i), holders) {
+				return false
+			}
+		}
+	case reflect.Slice, reflect.Map:
+		if v.IsNil() || v.Len() == 0 {
+			return true
+		}
+		at := holderOf(v)
+		if slices.Contains(holders, at) || len(holders) >= metaDepth {
+			return true
+		}
+		inner := append(holders[:len(holders):len(holders)], at)
+		if v.Kind() == reflect.Slice {
+			for i := range v.Len() {
+				if !textOnly(v.Index(i), inner) {
+					return false
+				}
+			}
+			return true
+		}
+		for it := v.MapRange(); it.Next(); {
+			if !textOnly(it.Key(), inner) || !textOnly(it.Value(), inner) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // holder is a slice or a map that values are held in: where it starts, and

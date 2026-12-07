@@ -18,6 +18,21 @@ strings and objects refuse. A decoder now names them otherwise in `actual`:
 
 - a string that is not UTF-8 is `non-UTF-8 string`, not `string`
 - a nil `map[string]any` and a nil `*JSONObject` are `unknown`, not `object`
+- a `map[string]any` with a key that is not UTF-8 is `map with a non-UTF-8 key`, not `object`: it
+  is no object of the input model, whose member names are text, and a `Strict` used to report
+  such a key as an unknown field, its bytes in the issue
+
+An issue holds only text, and a Go string can hold any bytes, which `encoding/json` writes with
+U+FFFD in their place: an issue that held them was written as another. What a caller configures
+that an issue may come to say is now refused with a panic where it is given, not where an input
+first makes an issue of it: field names, known fields, enum names, the literal, variant tags and
+the tag field, allowed strings, prefix, suffix, substring and pattern, messages, the code and
+message of `Refine`, path segments, an issue's code, message key, message and metadata, and the
+templates of `WithOverrides`. `ParseProperties` gives an error for a text that is not UTF-8 and for
+a `\u` escape that leaves half a surrogate pair, which it wrote as U+FFFD. The duplicates of a
+`Unique` list hold `non-UTF-8 string` in place of an element holding a string that is not UTF-8,
+as `ActualOf` names such an input. Package `encode` refuses object keys, enum names, variant tags
+and the tag field that are not UTF-8.
 
 A message writes a metadata value by what it holds and calls none of its methods. It used to call
 the `String` method of a type of the program's, which could panic or say anything; now a named
