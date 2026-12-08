@@ -25,8 +25,9 @@ func TestAnOwnCopyIsEqualAndSharesNothing(t *testing.T) {
 		}
 		var slow any
 		if v != nil {
-			left := metaValues
-			slow = deepCopy(reflect.ValueOf(v), metaReading{0, &left}).Interface()
+			b := underAKey
+			b.left = b.values
+			slow = deepCopy(reflect.ValueOf(v), metaReading{0, &b}).Interface()
 		}
 		if !reflect.DeepEqual(got, slow) {
 			t.Errorf("metaValue(%#v) is %#v, and the copy through reflect %#v", v, got, slow)
@@ -46,7 +47,7 @@ func TestDuplicatesAreHeldAsAListMetaTakes(t *testing.T) {
 	if !ok || len(list) != metaValues || list[len(list)-1] != "and 2 more" {
 		t.Fatalf("%T of %d, ending %v", h.value, len(list), list[len(list)-1])
 	}
-	if _, refusal := tryMetaCopy(h.value, 0, metaValues); refusal != nil {
+	if _, refusal := tryMetaCopy(h.value, underAKey); refusal != nil {
 		t.Error(refusal.reason)
 	}
 }
@@ -55,15 +56,20 @@ func TestDuplicatesAreHeldAsAListMetaTakes(t *testing.T) {
 // of the largest int would wrap a budget that took first round to where it
 // began.
 func TestASpendPastWhatIsLeftTakesNothing(t *testing.T) {
-	left := metaValues
-	r := metaReading{0, &left}
+	b := underAKey
+	b.left = b.values
+	r := metaReading{0, &b}
 	for range 2 {
 		func() {
-			defer func() { _ = recover() }()
+			defer func() {
+				if _, refused := recover().(metaRefusal); !refused {
+					t.Fatal("a spend of the largest int was taken")
+				}
+			}()
 			r.spend(math.MaxInt)
 		}()
-		if left != metaValues {
-			t.Fatalf("%d left", left)
+		if b.left != metaValues {
+			t.Fatalf("%d left", b.left)
 		}
 	}
 }
@@ -77,6 +83,16 @@ func TestADuplicateIsHeldOrNamedByItselfAlone(t *testing.T) {
 	items := []any{refused, make([]int, 40_000)}
 	if list := heldAll(items).value.([]any); reflect.TypeOf(list[1]) != reflect.TypeOf(items[1]) {
 		t.Fatalf("the second element is %v", list[1])
+	}
+}
+
+// A duplicate refused for its size is named by the share it was read with,
+// which it holds more than, not by the bound of the whole list, which it
+// does not.
+func TestADuplicateIsNamedByTheBoundItWasReadWith(t *testing.T) {
+	list := heldAll([]any{make([]int, 60_000), "\xff"}).value.([]any)
+	if list[0] != "value holding more than 49999 values" {
+		t.Errorf("the first element is %v", list[0])
 	}
 }
 

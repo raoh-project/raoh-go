@@ -326,10 +326,21 @@ const mapWithNonUTF8Key = "map with a non-UTF-8 key"
 func readObject(in any, at Path) (*JSONObject, *Issue) {
 	s := objectIn(in)
 	if s.malformed {
-		i := mismatch("object", mapWithNonUTF8Key).At(at)
+		i := s.refusal(in).At(at)
 		return nil, &i
 	}
 	return s.read(), nil
+}
+
+// refusal is the issue of a decoder of an object that is given in, which s,
+// what objectIn told of in, says is no object: a value of another kind as
+// ActualOf names it, and a map whose key is not UTF-8 as s knows it already,
+// without reading its keys again.
+func (s objectShape) refusal(in any) Issue {
+	if s.malformed {
+		return mismatch("object", mapWithNonUTF8Key)
+	}
+	return unexpected("object", in)
 }
 
 // Len returns the number of members.

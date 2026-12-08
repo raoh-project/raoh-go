@@ -242,10 +242,11 @@ func newDict[T any](value Decoder[any, T], s scalar[map[string]T]) DictDecoder[T
 		refuseZeroValue()
 	}
 	return DictDecoder[T]{Decoder[any, map[string]T]{func(in any, at Path) outcome[map[string]T] {
-		m, ok := AsObject(in)
-		if !ok {
-			return s.typeIssue(unexpected("object", in), at)
+		shape := objectIn(in)
+		if !shape.isObject() {
+			return s.typeIssue(shape.refusal(in), at)
 		}
+		m := shape.read()
 		values := make(map[string]T, len(m.names))
 		var issues Issues
 		for _, name := range m.names {

@@ -69,7 +69,7 @@ func (i Issue) WithMessageKey(key string) Issue {
 //
 // Metadata is a tree of values like JSON's: scalars, and slices, arrays, maps
 // and interfaces holding more of them, a map's keys being strings or integers
-// of a type with no methods, which read as text with no conversion of the
+// of a type with no exported methods, which read as text with no conversion of the
 // program's. The issue owns that
 // tree: WithMeta copies
 // every slice, array and map in value, at any depth, so changing them
@@ -79,7 +79,7 @@ func (i Issue) WithMessageKey(key string) Issue {
 // does not copy what a pointer or a struct's fields refer to, and reads
 // nothing in either, the text in it included. WithMeta panics where value holds
 // a string or a map key that is not UTF-8 or a map with keys of another kind
-// or of a type with methods, nests deeper than 1000 counted from value, as a slice or map that holds
+// or of a type with exported methods, nests deeper than 1000 counted from value, as a slice or map that holds
 // itself does without end, or holds more than 100000 values in all, counted
 // as the copy would hold them, so that one slice held in many places counts
 // in each. What it takes, Meta and Render give back.

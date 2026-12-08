@@ -106,7 +106,10 @@ func TestWhatMetaGivesIsTheCallersOwn(t *testing.T) {
 func second[A, B any](_ A, b B) B { return b }
 
 // What a decoder found in the input is named in words where an issue cannot
-// hold it, and the issue is made all the same.
+// hold it, and the issue is made all the same. The words name the bounds the
+// duplicate was read with, one level down in the list and with the values the
+// list leaves it: a list as deep as a value under a key may be is one level
+// too deep in the list, and is no deeper than 1000.
 func TestADuplicateNoIssueCanHoldIsNamed(t *testing.T) {
 	self := map[string]any{}
 	self["self"] = self
@@ -116,9 +119,10 @@ func TestADuplicateNoIssueCanHoldIsNamed(t *testing.T) {
 		input any
 		says  string
 	}{
-		"a map that holds itself":   {self, "value nested deeper than 1000"},
-		"a list as deep as allowed": {deep, "value nested deeper than 1000"},
-		"a list sharing its parts":  {shared(30), "value holding more than 100000 values"},
+		"a map that holds itself":   {self, "value nested deeper than 999"},
+		"a list as deep as allowed": {deep, "value nested deeper than 999"},
+		"a list sharing its parts":  {shared(30), "value holding more than 99999 values"},
+		"a map keyed by a level":    {map[level]int{1: 1}, "map whose keys have exported methods"},
 		"a map keyed by floats":     {map[float64]int{math.NaN(): 1}, "map whose keys are no strings or integers"},
 	} {
 		_, err := raoh.List(accept).UniqueBy(func(any) int { return 0 }).Decode([]any{c.input, c.input})

@@ -10,11 +10,14 @@ import (
 //
 // Metadata is a tree of values like JSON's: scalars, and slices, arrays, maps
 // and interfaces holding more of them, a map's keys being strings or integers
-// of a type with no methods: keys that read as text with no conversion of the
-// program's, as a member name of JSON is text, and that order by their values,
-// each unequal to every other. A key of another kind, or of a type with
-// methods, such as a MarshalText that encoding/json calls to write an integer
-// key, could be read as text only by running the program's code. An issue
+// of a type with no exported methods: keys that read as text with no
+// conversion of the program's, as a member name of JSON is text, and that
+// order by their values, each unequal to every other. A key of another kind,
+// or of a type with exported methods, such as a MarshalText that encoding/json
+// calls to write an integer key, could be read as text only by running the
+// program's code. The rule asks for no methods rather than for none of the
+// ones an encoder is known to call, so that it holds whatever encoder writes
+// the issue, and refuses a harmless method as well. An issue
 // holds a copy of its own of every slice, array, map and
 // interface in it, at any depth, and refuses a tree that holds a string or a
 // map key that is not UTF-8, a map whose keys are of another kind, that nests
@@ -63,14 +66,25 @@ type metaRefusal struct {
 const nonUTF8String = "non-UTF-8 string"
 
 // metaReading is where one metaCopy is within the value it reads: how many
-// non-empty slices and maps it is inside of, and how many values are left to
-// that copy, which every part of it shares. A reading belongs to one call of
+// non-empty slices and maps it is inside of, and the bounds of that copy,
+// which every part of it shares. A reading belongs to one call of
 // tryMetaCopy, which makes it and drops it whether the copy is made or
-// refused: what a refused copy had spent is never read again, so no value's
-// fate depends on another's, or on the order a map gave its entries in.
+// refused: what a refused copy had spent is never read again, so whether a
+// value is held depends neither on another value nor on the order a map gave
+// its entries in. Which words name a value refused for more than one reason
+// may depend on that order.
 type metaReading struct {
-	depth int
-	left  *int
+	depth  int
+	bounds *metaBounds
+}
+
+// metaBounds is what one copy may take, and what is left of it. A refusal
+// names these numbers, the bounds this copy was given, so its words are true
+// of the value they name whatever bounds its caller chose.
+type metaBounds struct {
+	deepest int
+	values  int
+	left    int
 }
 
 // held is a value as an issue holds it under a key: a copy metaCopy made, which
@@ -87,7 +101,7 @@ func metaValue(v any) held {
 // metaValueAs is metaValue with what naming v in the panic, as a decoder's
 // configuration is refused when the decoder is built.
 func metaValueAs(v any, what string) held {
-	copied, refusal := tryMetaCopy(v, 0, metaValues)
+	copied, refusal := tryMetaCopy(v, underAKey)
 	if refusal != nil {
 		panic("raoh: " + what + " " + refusal.reason)
 	}
@@ -104,7 +118,7 @@ func metaValueAs(v any, what string) held {
 // metaValues keeps the first metaValues-1 and says how many more there were in
 // the last.
 func heldAll[T any](items []T) held {
-	if copied, refusal := tryMetaCopy(items, 0, metaValues); refusal == nil {
+	if copied, refusal := tryMetaCopy(items, underAKey); refusal == nil {
 		return held{copied}
 	}
 	shown, more := items, 0
@@ -114,7 +128,7 @@ func heldAll[T any](items []T) held {
 	out := make([]any, 0, len(shown)+min(more, 1))
 	share := (metaValues - cap(out)) / len(shown)
 	for _, item := range shown {
-		copied, refusal := tryMetaCopy(item, 1, share)
+		copied, refusal := tryMetaCopy(item, metaBounds{deepest: metaDepth - 1, values: share})
 		if refusal != nil {
 			copied = refusal.name
 		}
@@ -126,9 +140,12 @@ func heldAll[T any](items []T) held {
 	return held{out}
 }
 
-// tryMetaCopy is metaCopy of v, depth levels down under its key and with
-// budget values to spend, or why it refuses v. The reading it makes is its own.
-func tryMetaCopy(v any, depth, budget int) (copied any, refusal *metaRefusal) {
+// underAKey is what a value under one key of an issue's metadata may take.
+var underAKey = metaBounds{deepest: metaDepth, values: metaValues}
+
+// tryMetaCopy is metaCopy of v within b, or why it refuses v. The reading it
+// makes is its own, and starts with all of b.values left.
+func tryMetaCopy(v any, b metaBounds) (copied any, refusal *metaRefusal) {
 	defer func() {
 		if x := recover(); x != nil {
 			m, ok := x.(metaRefusal)
@@ -138,7 +155,8 @@ func tryMetaCopy(v any, depth, budget int) (copied any, refusal *metaRefusal) {
 			refusal = &m
 		}
 	}()
-	return metaCopy(v, metaReading{depth, &budget}), nil
+	b.left = b.values
+	return metaCopy(v, metaReading{0, &b}), nil
 }
 
 // metaCopy is v with every slice, array, map and interface of its tree copied,
@@ -241,8 +259,8 @@ func metaText(s string) string {
 func metaKeys(key reflect.Type) {
 	if key.NumMethod() > 0 || reflect.PointerTo(key).NumMethod() > 0 {
 		panic(metaRefusal{"holds a map whose keys are " + key.String() +
-			", a type with methods, which an encoder may call to write a key",
-			"map whose keys are no strings or integers"})
+			", a type with exported methods, which an encoder may call to write a key",
+			"map whose keys have exported methods"})
 	}
 	switch key.Kind() {
 	case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
@@ -254,28 +272,29 @@ func metaKeys(key reflect.Type) {
 }
 
 // entered is r inside the non-empty slice or map v as well, with its values
-// spent. It refuses v where that is deeper than metaDepth: a value that holds
+// spent. It refuses v where that is deeper than its bounds allow: a value that holds
 // itself nests without end, so it is refused here too. An empty slice or map
 // holds nothing to be inside.
 func (r metaReading) entered(v reflect.Value) metaReading {
 	if v.Len() == 0 {
 		return r
 	}
-	if r.depth >= metaDepth {
-		panic(metaRefusal{"nests deeper than " + strconv.Itoa(metaDepth) + ", or holds itself",
-			"value nested deeper than " + strconv.Itoa(metaDepth)})
+	if deepest := r.bounds.deepest; r.depth >= deepest {
+		panic(metaRefusal{"nests deeper than " + strconv.Itoa(deepest) + ", or holds itself",
+			"value nested deeper than " + strconv.Itoa(deepest)})
 	}
 	r.spend(v.Len())
-	return metaReading{r.depth + 1, r.left}
+	return metaReading{r.depth + 1, r.bounds}
 }
 
 // spend takes n values from what is left to r, and refuses the value where
 // fewer than n are left. It asks before it takes, so what is left is never
 // less than none, and no n, however large, can wrap it round.
 func (r metaReading) spend(n int) {
-	if n > *r.left {
-		panic(metaRefusal{"holds more than " + strconv.Itoa(metaValues) + " values",
-			"value holding more than " + strconv.Itoa(metaValues) + " values"})
+	b := r.bounds
+	if n > b.left {
+		panic(metaRefusal{"holds more than " + strconv.Itoa(b.values) + " values",
+			"value holding more than " + strconv.Itoa(b.values) + " values"})
 	}
-	*r.left -= n
+	b.left -= n
 }

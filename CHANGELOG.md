@@ -47,15 +47,19 @@ from the value under its key: what `WithMeta` takes, `Meta` and `Render` give ba
 used to count the map of all the metadata as a level and panic on a value `WithMeta` took. A value
 a caller gives is refused with a panic; one a decoder found is named in words in its place, and
 the issue is made all the same: the duplicates of a `Unique` or `UniqueBy` list hold
-`non-UTF-8 string`, `value nested deeper than 1000`, `value holding more than 100000 values` or
-`map whose keys are no strings or integers` in place of such an element, where these used to panic
-or run without end; past 100000 duplicates, the list keeps the first 99999 and ends with
+`non-UTF-8 string`, `value nested deeper than N`, `value holding more than N values`,
+`map whose keys are no strings or integers` or `map whose keys have exported methods` in place of
+such an element, where these used to panic or run without end. The list is held whole where it
+can be; otherwise each element is read by itself, one level down and with an equal share of the
+100000 values, and N is the bound it was read with. Whether an element is held depends on it
+alone; which words name one refused for more than one reason may depend on the order a map gives
+its entries in; past 100000 duplicates, the list keeps the first 99999 and ends with
 `and N more`, so `duplicates` is a list whatever it holds. `Interpolate` and `InterpolateFully`
 take each value they write as `WithMeta` does, and panic where it would.
 
 This breaks code that put a map with keys of another type in metadata, such as a `map[float64]T`,
-a `map[bool]T`, or a map keyed by a struct or by a type with methods, such as a `MarshalText`:
-`WithMeta` panics on it now. Such a key reads as text only by a conversion of the program's, which an issue does not
+a `map[bool]T`, or a map keyed by a struct or by a type with exported methods, such as a
+`MarshalText`, harmless ones included: `WithMeta` panics on it now. Such a key reads as text only by a conversion of the program's, which an issue does not
 run; and a float key may be NaN, which equals no key, itself included. Convert the keys to strings
 before putting the map in an issue.
 
