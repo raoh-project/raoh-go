@@ -280,31 +280,26 @@ func DecimalNumber() DecimalDecoder {
 func newDecimal(s scalar[Decimal]) DecimalDecoder { return DecimalDecoder{s.build(), s} }
 
 func readDecimal(in any) (Decimal, *Issue) {
-	in = plain(in)
 	if isNull(in) {
 		i := NewIssue(CodeRequired)
 		return Decimal{}, &i
 	}
 	mismatch := NewIssue(CodeTypeMismatch).WithMeta("expected", "number")
-	if text, ok := numberText(in); ok {
+	n, ok := AsNumber(in)
+	if !ok {
+		mismatch = mismatch.WithMeta("actual", ActualOf(in))
+		return Decimal{}, &mismatch
+	}
+	if text, ok := n.Text(); ok {
 		if d, err := ParseDecimal(text); err == nil {
 			return d, nil
 		}
 		return Decimal{}, &mismatch
 	}
-	var f float64
-	switch n := in.(type) {
-	case float64:
-		f = n
-	case float32:
-		f = float64(n)
-	default:
-		if n, ok := integerOf(in); ok {
-			return decimalOfInt(n), nil
-		}
-		mismatch = mismatch.WithMeta("actual", kind(in))
-		return Decimal{}, &mismatch
+	if i, ok := n.Integer(); ok {
+		return decimalOfInt(i), nil
 	}
+	f, _, _ := n.Float()
 	if math.IsInf(f, 0) || math.IsNaN(f) {
 		return Decimal{}, &mismatch
 	}

@@ -17,19 +17,26 @@ import "slices"
 // whose variants declare different fields can be made strict with the fields of
 // all of them, and each variant with its own. The members are those of the input
 // before d runs. An input that is not an object has
-// no members, so Strict adds nothing to what d reports for it. It is the same as
+// no members, so Strict adds nothing to what d reports for it. A map[string]any
+// with a key that is not UTF-8 is shaped as an object but is none of the input
+// model: Strict refuses it as type_mismatch, as d is not run, rather than read
+// it as having no members. It is the same as
 // the Strict method of an [Object] for a decoder that is not one.
 func Strict[T any](d DecoderOf[T], fields ...string) Decoder[any, T] {
 	dec := decoderOf(d, "Strict", "d")
 	known := make(map[string]struct{}, len(fields))
 	for _, f := range fields {
-		known[f] = struct{}{}
+		known[requireText(f, "a known field")] = struct{}{}
 	}
 	return Decoder[any, T]{func(in any, at Path) outcome[T] {
 		// The members are read before d runs, so what d does to the input does
 		// not change which members are unknown.
 		var names []string
-		if m, ok := AsObject(in); ok {
+		m, refused := readObject(in, at)
+		if refused != nil {
+			return invalid[T](*refused)
+		}
+		if m != nil {
 			names = m.names
 		}
 		o := dec.run(in, at)
@@ -53,7 +60,7 @@ func Strict[T any](d DecoderOf[T], fields ...string) Decoder[any, T] {
 			if _, ok := known[k]; ok {
 				continue
 			}
-			p := at.Key(k)
+			p := at.key(k)
 			if !slices.ContainsFunc(reported[k], p.Equal) {
 				unknown.appendInPlace(unknownMember(k, p))
 			}

@@ -2,11 +2,36 @@ package raoh_test
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/raoh-project/raoh-go"
 )
+
+// linearInTime fails t unless run(30n) takes less than 300 times what run(n)
+// does. A step linear in n takes 30 times as long, and up to about four times
+// that where 30n no longer fits in a cache that n fits in; one that goes over
+// what it has done each time takes about 900. Allocations, which this package
+// counts where it can, do not see a loop that reads without allocating, so
+// this times; the least of three runs of each stands, so that a pause of the
+// machine's does not decide it.
+func linearInTime(t *testing.T, what string, n int, run func(n int)) {
+	t.Helper()
+	least := func(n int) time.Duration {
+		best := time.Duration(math.MaxInt64)
+		for range 3 {
+			start := time.Now()
+			run(n)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	if few, many := least(n), least(30*n); many > 300*few {
+		t.Errorf("%s: %v for %d, %v for %d", what, few, n, many, 30*n)
+	}
+}
 
 // What making an issue costs does not grow with how many there are: on the paths where an issue
 // is made for each element or member, and where issues are written out, the allocations for each
@@ -41,7 +66,7 @@ func TestEachIssueCostsTheSameWhateverTheCount(t *testing.T) {
 			return func() { is.Render(raoh.English) }
 		}},
 	} {
-		per := func(n int) float64 { return testing.AllocsPerRun(3, each.input(n)) / float64(n) }
+		per := func(n int) float64 { return testing.AllocsPerRun(1, each.input(n)) / float64(n) }
 		few, many := per(100), per(1000)
 		if few > each.most || many > each.most || many > few*1.2+1 {
 			t.Errorf("%s: %.1f allocations an issue for 100, %.1f for 1000, at most %.0f", each.name, few, many, each.most)

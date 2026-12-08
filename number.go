@@ -27,7 +27,7 @@ type Integer interface {
 // In JSON text a number is an integer when it is written without a fraction or
 // an exponent, so 1.0 is not one, as in Raoh for Java; -0 is read as 0. A Go
 // float given as input is an integer when it holds one, since encoding/json
-// gives every number as a float64.
+// gives a number as a float64 where it is not told to UseNumber.
 //
 // Issues name the type in expected as Raoh for Java names the type of the same
 // width: integer for 32 bits and long for 64.
@@ -94,9 +94,7 @@ func readInteger[T Integer](in any) (T, *Issue) {
 	n, ok := integerOf(in)
 	if !ok {
 		i := NewIssue(CodeTypeMismatch).WithMeta("expected", name)
-		if actual := kind(in); actual != "" {
-			i = i.WithMeta("actual", actual)
-		}
+		i = i.WithMeta("actual", ActualOf(in))
 		return 0, &i
 	}
 	return fitInteger[T](n)
@@ -117,39 +115,18 @@ func fitInteger[T Integer](n *big.Int) (T, *Issue) {
 
 // integerOf returns the integer in, if in is a number that is one.
 func integerOf(in any) (*big.Int, bool) {
-	in = plain(in)
-	if text, ok := numberText(in); ok {
+	n, ok := AsNumber(in)
+	if !ok {
+		return nil, false
+	}
+	if text, ok := n.Text(); ok {
 		return integerText(text)
 	}
-	switch n := in.(type) {
-	case int:
-		return big.NewInt(int64(n)), true
-	case int8:
-		return big.NewInt(int64(n)), true
-	case int16:
-		return big.NewInt(int64(n)), true
-	case int32:
-		return big.NewInt(int64(n)), true
-	case int64:
-		return big.NewInt(n), true
-	case uint:
-		return new(big.Int).SetUint64(uint64(n)), true
-	case uint8:
-		return big.NewInt(int64(n)), true
-	case uint16:
-		return big.NewInt(int64(n)), true
-	case uint32:
-		return big.NewInt(int64(n)), true
-	case uint64:
-		return new(big.Int).SetUint64(n), true
-	case uintptr:
-		return new(big.Int).SetUint64(uint64(n)), true
-	case float32:
-		return floatInteger(float64(n))
-	case float64:
-		return floatInteger(n)
+	if i, ok := n.Integer(); ok {
+		return i, true
 	}
-	return nil, false
+	f, _, _ := n.Float()
+	return floatInteger(f)
 }
 
 // beyondAnyInteger stands for an integer written with more digits than any Go
@@ -265,8 +242,9 @@ func (d IntDecoder[T]) MultipleOf(divisor T) IntDecoder[T] {
 // It panics when a value is repeated.
 func (d IntDecoder[T]) OneOf(allowed ...T) IntDecoder[T] {
 	sorted := sortedDistinct(allowed)
+	allowedMeta := metaValueAs(sorted, "the allowed values")
 	return d.require(func(v T) bool { _, ok := slices.BinarySearch(sorted, v); return ok }, func(v T) Issue {
-		return NewIssue(CodeNotAllowed).WithMeta("allowed", sorted).WithMeta("actual", v)
+		return NewIssue(CodeNotAllowed).withHeld("allowed", allowedMeta).WithMeta("actual", v)
 	})
 }
 
@@ -322,14 +300,13 @@ func numericRangeIssue(expected string) *Issue {
 
 func readFloat[T binaryFloat](in any) (T, *Issue) {
 	name := floatName[T]()
-	in = plain(in)
 	if isNull(in) {
 		i := NewIssue(CodeRequired)
 		return 0, &i
 	}
 	f, ok := floatOf[T](in)
 	if !ok {
-		i := NewIssue(CodeTypeMismatch).WithMeta("expected", name).WithMeta("actual", kind(in))
+		i := NewIssue(CodeTypeMismatch).WithMeta("expected", name).WithMeta("actual", ActualOf(in))
 		return 0, &i
 	}
 	// NaN is let through, for a constraint to reject as Raoh for Java does.
@@ -342,50 +319,25 @@ func readFloat[T binaryFloat](in any) (T, *Issue) {
 // floatOf returns the number in as a T, rounded to the nearest, or an infinity
 // for one beyond the range of T.
 func floatOf[T binaryFloat](in any) (T, bool) {
-	switch n := in.(type) {
-	case json.Number:
-		return floatText[T](string(n))
-	case float64:
-		return T(n), true
-	case float32:
-		return T(n), true
-	// An integer type converts directly, rounded once to the nearest, without the
-	// big numbers integerOf makes.
-	case int:
-		return T(n), true
-	case int8:
-		return T(n), true
-	case int16:
-		return T(n), true
-	case int32:
-		return T(n), true
-	case int64:
-		return T(n), true
-	case uint:
-		return T(n), true
-	case uint8:
-		return T(n), true
-	case uint16:
-		return T(n), true
-	case uint32:
-		return T(n), true
-	case uint64:
-		return T(n), true
-	case uintptr:
-		return T(n), true
-	}
-	n, ok := integerOf(in)
+	n, ok := AsNumber(in)
 	if !ok {
 		return 0, false
 	}
-	bf := new(big.Float).SetInt(n)
-	var zero T
-	if _, is32 := any(zero).(float32); is32 {
-		f, _ := bf.Float32()
-		return T(f), true
+	switch x := n.v.(type) {
+	case json.Number:
+		return floatText[T](string(x))
+	case float64:
+		return T(x), true
+	case float32:
+		return T(x), true
+	// An integer converts directly, rounded once to the nearest, without the
+	// big numbers integerOf makes.
+	case int64:
+		return T(x), true
+	case uint64:
+		return T(x), true
 	}
-	f, _ := bf.Float64()
-	return T(f), true
+	return 0, false
 }
 
 // floatText reads the text of a number as the Raoh Specification says: the
@@ -457,11 +409,12 @@ func floatNonPositive[T binaryFloat](s scalar[T]) scalar[T] {
 
 func floatOneOf[T binaryFloat](s scalar[T], allowed []T) scalar[T] {
 	sorted := sortedDistinctFunc(allowed, compareFloat[T])
+	allowedMeta := metaValueAs(sorted, "the allowed values")
 	return s.require(func(v T) bool {
 		_, ok := slices.BinarySearchFunc(sorted, v, compareFloat[T])
 		return ok
 	}, func(v T) Issue {
-		return NewIssue(CodeNotAllowed).WithMeta("allowed", sorted).WithMeta("actual", v)
+		return NewIssue(CodeNotAllowed).withHeld("allowed", allowedMeta).WithMeta("actual", v)
 	})
 }
 

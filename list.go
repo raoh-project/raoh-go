@@ -30,7 +30,7 @@ func newList[T any](element Decoder[any, T], s scalar[[]T]) ListDecoder[T] {
 		refuseZeroValue()
 	}
 	return ListDecoder[T]{Decoder[any, []T]{func(in any, at Path) outcome[[]T] {
-		items, ok := asArray(in)
+		items, ok := AsArray(in)
 		if !ok {
 			return s.typeIssue(unexpected("array", in), at)
 		}
@@ -91,20 +91,22 @@ func (l ListDecoder[T]) Size(n int) ListDecoder[T] {
 
 // Contains requires the list to hold element, compared with ==:
 // missing_element with expected. It panics, when the decoder is built, if T
-// holds an interface anywhere, as Unique does, or if element is nil, as Raoh
-// for Java refuses a null element.
+// holds an interface anywhere, as Unique does, if element is nil, as Raoh
+// for Java refuses a null element, or if element is no value an issue's
+// metadata holds, as [Issue.WithMeta] says.
 func (l ListDecoder[T]) Contains(element T) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "Contains")
 	requireNotNil(element, "Contains")
+	expected := metaValueAs(element, "the element Contains requires")
 	return l.require(func(v []T) bool { return slices.ContainsFunc(v, func(e T) bool { return equal(e, element) }) },
-		func([]T) Issue { return NewIssue(CodeMissingElement).WithMeta("expected", element) })
+		func([]T) Issue { return NewIssue(CodeMissingElement).withHeld("expected", expected) })
 }
 
 // ContainsAll requires the list to hold every one of elements, compared with
 // ==: missing_elements with expected, all of elements, and missing, those the
 // list lacks, in the order given. It panics, when the decoder is built, if
-// elements is empty, if one is nil, or if T holds an interface anywhere, as
-// Contains does.
+// elements is empty, if one is nil or no value an issue's metadata holds, or
+// if T holds an interface anywhere, as Contains does.
 func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "ContainsAll")
 	if len(elements) == 0 {
@@ -114,21 +116,22 @@ func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 		requireNotNil(e, "ContainsAll")
 	}
 	required := slices.Clone(elements)
+	expected := metaValueAs(required, "the elements ContainsAll requires")
 	return l.check(func(v []T) *Issue {
-		held := make(map[any]struct{}, len(v))
+		seen := make(map[any]struct{}, len(v))
 		for _, e := range v {
-			held[e] = struct{}{}
+			seen[e] = struct{}{}
 		}
 		var missing []T
 		for _, r := range required {
-			if _, ok := held[r]; !ok {
+			if _, ok := seen[r]; !ok {
 				missing = append(missing, r)
 			}
 		}
 		if missing == nil {
 			return nil
 		}
-		i := NewIssue(CodeMissingElements).WithMeta("expected", required).WithMeta("missing", missing)
+		i := NewIssue(CodeMissingElements).withHeld("expected", expected).WithMeta("missing", missing)
 		return &i
 	})
 }
@@ -196,7 +199,7 @@ func (l ListDecoder[T]) unique(key func(T) any) ListDecoder[T] {
 		if len(repeated) == 0 {
 			return nil
 		}
-		i := NewIssue(CodeDuplicateElement).WithMeta("duplicates", repeated)
+		i := NewIssue(CodeDuplicateElement).withHeld("duplicates", heldAll(repeated))
 		return &i
 	})
 }
@@ -239,14 +242,15 @@ func newDict[T any](value Decoder[any, T], s scalar[map[string]T]) DictDecoder[T
 		refuseZeroValue()
 	}
 	return DictDecoder[T]{Decoder[any, map[string]T]{func(in any, at Path) outcome[map[string]T] {
-		m, ok := AsObject(in)
-		if !ok {
-			return s.typeIssue(unexpected("object", in), at)
+		shape := objectIn(in)
+		if !shape.isObject() {
+			return s.typeIssue(shape.refusal(in), at)
 		}
+		m := shape.read()
 		values := make(map[string]T, len(m.names))
 		var issues Issues
 		for _, name := range m.names {
-			o := value.run(m.values[name], at.Key(name))
+			o := value.run(m.values[name], at.key(name))
 			if o.err != nil {
 				return failAs[map[string]T](o)
 			}

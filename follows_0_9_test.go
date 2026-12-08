@@ -238,20 +238,19 @@ func mustIssues(t *testing.T, issues []raoh.Issue) raoh.Issues {
 // Adding to the most recent list takes time in what is added, and two lists made from one hold
 // what each was given.
 func TestAddingIssuesIsLinearAndListsStayApart(t *testing.T) {
-	start := time.Now()
-	var is raoh.Issues
-	for n := range 100_000 {
-		is = is.Add(raoh.NewIssue("c").WithMeta("n", n))
-		if n%2 == 0 {
-			is = is.Merge(raoh.Issues{}.Add(raoh.NewIssue("m")))
+	c, m := raoh.NewIssue("c"), raoh.Issues{}.Add(raoh.NewIssue("m"))
+	linearInTime(t, "additions", 200, func(n int) {
+		var is raoh.Issues
+		for k := range n {
+			is = is.Add(c)
+			if k%2 == 0 {
+				is = is.Merge(m)
+			}
 		}
-	}
-	if is.Len() != 150_000 {
-		t.Fatalf("%d issues", is.Len())
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Errorf("150,000 additions took %v", elapsed)
-	}
+		if is.Len() != n+(n+1)/2 {
+			t.Fatalf("%d issues for %d additions", is.Len(), n)
+		}
+	})
 	base := raoh.Issues{}.Add(raoh.NewIssue("a"))
 	left := base.Add(raoh.NewIssue("l"))
 	right := base.Add(raoh.NewIssue("r"))

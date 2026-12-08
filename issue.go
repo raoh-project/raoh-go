@@ -3,7 +3,6 @@ package raoh
 import (
 	"errors"
 	"maps"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,47 +49,91 @@ type candidate struct {
 // NewIssue returns an issue with code at the root, with the code as its
 // message key. Returned from a function given to AndThen, it is moved to the
 // path the decoder is at.
+//
+// An issue holds only text where it reads text: NewIssue, WithMessageKey,
+// WithMessage and WithMeta panic on a string that is not UTF-8. A struct or a
+// pointer in metadata is the caller's, and the text in it is not read, as
+// WithMeta says.
 func NewIssue(code string) Issue {
+	requireText(code, "an issue's code")
 	return Issue{code: code, messageKey: code}
 }
 
 // WithMessageKey returns i with key naming the check that produced it.
 func (i Issue) WithMessageKey(key string) Issue {
-	i.messageKey = key
+	i.messageKey = requireText(key, "an issue's message key")
 	return i
 }
 
 // WithMeta returns i with one more entry of metadata.
 //
 // Metadata is a tree of values like JSON's: scalars, and slices, arrays, maps
-// and interfaces holding more of them. The issue owns that tree: WithMeta copies
+// and interfaces holding more of them, a map's keys being strings or integers
+// of a type with no exported methods, which read as text with no conversion of the
+// program's. The issue owns that
+// tree: WithMeta copies
 // every slice, array and map in value, at any depth, so changing them
 // afterwards does not change the issue, and Meta hands out copies of its own.
 // A struct or a pointer in the tree, such as a time.Time, is a value of the
-// caller's, held as it was given: the issue copies a struct as Go assigns it
-// and does not copy what a pointer or a struct's fields refer to.
+// caller's, held as it was given: the issue copies a struct as Go assigns it,
+// does not copy what a pointer or a struct's fields refer to, and reads
+// nothing in either, the text in it included. WithMeta panics where value holds
+// a string or a map key that is not UTF-8 or a map with keys of another kind
+// or of a type with exported methods, nests deeper than 1000 counted from value, as a slice or map that holds
+// itself does without end, or holds more than 100000 values in all, counted
+// as the copy would hold them, so that one slice held in many places counts
+// in each. What it takes, Meta and Render give back.
+//
+// A message writes each value by what it holds and calls none of its
+// methods: a value of the program's type whose kind holds nothing a message
+// writes, a struct or a pointer, is written as its type's name.
 func (i Issue) WithMeta(key string, value any) Issue {
+	return i.withHeld(requireText(key, "a metadata key"), metaValue(value))
+}
+
+// heldMeta is the value i holds under name, as it holds it.
+func (i Issue) heldMeta(name string) (held, bool) {
+	v, ok := i.meta[name]
+	return held{v}, ok
+}
+
+// withHeld returns i with h under key, as it is.
+func (i Issue) withHeld(key string, h held) Issue {
 	m := maps.Clone(i.meta)
 	if m == nil {
 		m = map[string]any{}
 	}
-	m[key] = ownCopy(value)
+	m[key] = h.value
 	i.meta = m
 	return i
 }
 
-// withMetaMap returns i with a copy of meta as its metadata, in place of what
-// it had. It copies once, where a WithMeta per entry would copy the whole map
-// each time.
+// withMetaMap returns i with meta as its metadata, in place of what it had,
+// each value taken as WithMeta takes it. It copies the map once, where a
+// WithMeta per entry would copy the whole map each time.
 func (i Issue) withMetaMap(meta map[string]any) Issue {
-	i.meta = ownCopy(meta).(map[string]any)
+	i.meta = heldMeta(meta)
 	return i
+}
+
+// heldMeta is a copy of meta as an issue holds it: each key text, and each value
+// as WithMeta takes it, its depth counted from the value. What an issue holds
+// it copies again as it is, since it took each value once already.
+func heldMeta(meta map[string]any) map[string]any {
+	if meta == nil {
+		return nil
+	}
+	out := make(map[string]any, len(meta))
+	for k, v := range meta {
+		out[requireText(k, "a metadata key")] = metaValue(v).value
+	}
+	return out
 }
 
 // WithMessage returns i with message as its sentence in every language, in
 // place of the catalogue's.
 func (i Issue) WithMessage(message string) Issue {
-	i.customMessage = message
+	i.customMessage = requireText(message, "an issue's message")
 	i.hasCustom = true
 	return i
 }
@@ -136,9 +179,9 @@ func (i Issue) Meta() map[string]any { return i.metaIn(English) }
 
 // metaIn is Meta with the candidates of a one_of_failed written by r.
 func (i Issue) metaIn(r Resolver) map[string]any {
-	m := map[string]any{}
-	if i.meta != nil {
-		m = ownCopy(i.meta).(map[string]any)
+	m := heldMeta(i.meta)
+	if m == nil {
+		m = map[string]any{}
 	}
 	if i.candidates != nil {
 		written := make([]any, len(*i.candidates))
@@ -152,79 +195,6 @@ func (i Issue) metaIn(r Resolver) map[string]any {
 		m["candidates"] = written
 	}
 	return m
-}
-
-// ownCopy is v with every slice, array and map of its tree copied, at every
-// depth, so that what an issue holds is its own and what it hands out is the
-// caller's. A struct or a pointer is given as it is (see Issue.WithMeta). The
-// copy is equal to v, a nil slice or map staying nil, whichever way it is
-// made: a test holds the paths without reflect to what deepCopy gives.
-func ownCopy(v any) any {
-	switch x := v.(type) {
-	case nil, string, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64,
-		float32, float64, Decimal, temporalValue:
-		// Nothing in these can be changed through the issue.
-		return v
-	case map[string]any:
-		// The two kinds of container metadata most often holds, copied without
-		// reflect. Each answers as deepCopy does, nil kept nil.
-		if x == nil {
-			return x
-		}
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = ownCopy(e)
-		}
-		return out
-	case []any:
-		if x == nil {
-			return x
-		}
-		out := make([]any, len(x))
-		for n, e := range x {
-			out[n] = ownCopy(e)
-		}
-		return out
-	}
-	return deepCopy(reflect.ValueOf(v)).Interface()
-}
-
-func deepCopy(v reflect.Value) reflect.Value {
-	switch v.Kind() {
-	case reflect.Slice:
-		if v.IsNil() {
-			return v
-		}
-		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		for i := range v.Len() {
-			out.Index(i).Set(deepCopy(v.Index(i)))
-		}
-		return out
-	case reflect.Array:
-		out := reflect.New(v.Type()).Elem()
-		for i := range v.Len() {
-			out.Index(i).Set(deepCopy(v.Index(i)))
-		}
-		return out
-	case reflect.Map:
-		if v.IsNil() {
-			return v
-		}
-		out := reflect.MakeMapWithSize(v.Type(), v.Len())
-		for it := v.MapRange(); it.Next(); {
-			out.SetMapIndex(it.Key(), deepCopy(it.Value()))
-		}
-		return out
-	case reflect.Interface:
-		if v.IsNil() {
-			return v
-		}
-		out := reflect.New(v.Type()).Elem()
-		out.Set(deepCopy(v.Elem()))
-		return out
-	default:
-		return v
-	}
 }
 
 // CustomMessage returns the message given with [Issue.WithMessage], if there

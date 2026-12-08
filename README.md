@@ -113,8 +113,8 @@ same:
 - an array: a value of any type whose underlying type is `[]any`
 - bytes: a value of any type whose underlying type is `[]byte`, which only `raoh.Bytes()` reads;
   `DecodeJSON` never gives one
-- an object: a value of any type whose underlying type is `map[string]any`, or a
-  `*raoh.JSONObject`; `raoh.AsObject` reads either
+- an object: a value of any type whose underlying type is `map[string]any` and whose keys are all
+  UTF-8, or a `*raoh.JSONObject`; `raoh.AsObject` reads either
 
 These include the values `encoding/json` gives when it decodes into an `any`, with or without
 `UseNumber`. `DecodeJSON` gives no others: it keeps each number as written, as a `json.Number`, so
@@ -122,6 +122,21 @@ a large integer or a decimal is read exactly, and each object as a `*raoh.JSONOb
 the members in the order written, so unknown members are reported in input order. Text that is not
 JSON is one `invalid_format` issue at the root, under the message key `invalid_format.json`, with
 the `line` and `column` where it stopped being JSON.
+
+`raoh.KindOf(v)` says which of these a value is, and `raoh.AsBool`, `AsString`, `AsNumber`,
+`AsArray`, `AsObject` and `AsBytes` read what each holds. Every decoder reads its input through
+these and nothing else, and a value is of a kind exactly when the reader of that kind reads it, so
+code that hands Go values on to another reader of the input model, such as an adapter for a library
+in another language, reads them as the decoders do by asking the same. A string that is not UTF-8,
+a nil map, a `map[string]any` with a key that is not UTF-8 and a value of any other type are
+`raoh.KindUnknown`. A decoder of a scalar, a list or a dict refuses a value of another kind, `null`
+as `required` and any other as `type_mismatch` with the `actual` that `raoh.ActualOf` gives, and a
+field of an `Object` read with a decoder does the same at its member; a decoder that reads no kind,
+such as one made with `NewDecoder` or `Fallback`, or an `Object` of optional fields only, may take
+it. A `raoh.Number` keeps the
+representation it was handed over in, the text of a `json.Number`, an integer or a float, since
+decoders read them differently: a `float64` that is an integer is an integer to `Int64()`, where
+the text `1.0` is not.
 
 `DecodeJSONFrom` takes a limit on the bytes it reads. The value a decoder reads is built in
 memory, in proportion to the input, so a bound on the input is what bounds the memory a request
@@ -131,6 +146,13 @@ What decoding costs is in proportion to the input's length, not to the values wr
 integer of more digits than any Go integer holds is out of range without being read, and a
 `raoh.Decimal` keeps its digits and compares them without building a power of ten from its scale,
 so `1e-1000000000` costs no more than its dozen bytes.
+
+A Go value handed to a decoder directly is read as a tree of input values, not as a graph of Go
+objects: a slice or map held at several places is decoded at each place on its own, since each has
+its own path and may have its own issues. What decoding costs is in proportion to that tree, not to
+how many Go objects stand for it, and sharing can make the tree exponentially larger: a slice
+holding the one below it twice, thirty deep, is thirty slices and a billion values. The caller
+bounds the size of what it hands over.
 
 ### `error`, `Issues` and failures of the program
 
@@ -208,9 +230,12 @@ is one object. It is `flat` of Raoh for Java; `CombinerList`, which takes an unt
 no counterpart. The members a `Flat` decoder reads are not known, so an object with a `Flat` has no
 `Strict` method.
 
-`Object` requires its input to be an object. Anything else is one issue at the object's own path:
-`required` for missing or `null`, `type_mismatch` otherwise. Every field is read and the issues of
-all of them are reported. `.Strict()` also reports every member the fields do not declare as
+Each field of an `Object` checks for itself that the input is an object. Where it is not, `null`
+and a missing member included, a field read with a decoder is `type_mismatch` with `expected`
+`object` at its member's path, a field read with `Optional` gives `nil` and one read with
+`PresenceOf` an absent `Presence`; a `map[string]any` with a key that is not UTF-8 is one
+`type_mismatch` at the object's own path. Every field is read and the issues of all of them are
+reported. `.Strict()` also reports every member the fields do not declare as
 `unknown_field`, after the fields' own issues.
 
 A field is read with one of:
@@ -469,8 +494,8 @@ In what it reports:
 - `URI` and `URL` accept every RFC 3986 URI the specification does. Raoh for Java refuses the ones
   `java.net.URI`, which it gives, cannot hold: `a:`, `a:#f`, `a://` and `http://` with nothing
   after them, an IPvFuture host, and an IPv6 host with a port above 2147483647.
-- A Go float given as input, as `encoding/json` gives every number, is an integer when it holds
-  one. In JSON text read by `DecodeJSON`, `1.0` is not an integer, as in Raoh for Java.
+- A Go float given as input, as `encoding/json` gives a number without `UseNumber`, is an integer
+  when it holds one. In JSON text read by `DecodeJSON`, `1.0` is not an integer, as in Raoh for Java.
 - `DecodeJSON` refuses an object that names a member twice, as `invalid_format.json`.
 - `ToSet` over floats holds `-0.0` and `0.0` as one element, since a Go map compares its keys with
   `==`. This is the one case of the specification `conformance/conformance.json` declares as a

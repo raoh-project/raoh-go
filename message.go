@@ -1,13 +1,16 @@
 package raoh
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Resolver writes the sentence for an issue that has no custom message.
@@ -91,6 +94,20 @@ func ParseProperties(text string) (*Messages, error) {
 	return &Messages{templates: templates}, nil
 }
 
+// allText is an error naming a key or template of templates that is not
+// UTF-8, as no sentence of an issue can be.
+func allText(templates map[string]string) error {
+	for k, t := range templates {
+		if !isText(k) {
+			return fmt.Errorf("raoh: the message key %q is not UTF-8", k)
+		}
+		if !isText(t) {
+			return fmt.Errorf("raoh: the template of %s is not UTF-8", k)
+		}
+	}
+	return nil
+}
+
 // FallingBackTo returns m with parent beneath its last layer, as a locale's
 // file sits over its parent's.
 func (m *Messages) FallingBackTo(parent *Messages) *Messages {
@@ -103,6 +120,9 @@ func (m *Messages) FallingBackTo(parent *Messages) *Messages {
 // WithOverrides returns a layer of overrides, keyed by message key or code,
 // over m.
 func (m *Messages) WithOverrides(overrides map[string]string) *Messages {
+	if err := allText(overrides); err != nil {
+		panic(err.Error())
+	}
 	return &Messages{templates: maps.Clone(overrides), parent: m}
 }
 
@@ -135,7 +155,7 @@ func (m *Messages) Resolve(i Issue) string {
 	for l := m; l != nil; l = l.parent {
 		for _, key := range []string{i.messageKey, i.code} {
 			if t, ok := l.templates[key]; ok {
-				if s, ok := InterpolateFully(t, i.meta); ok {
+				if s, ok := interpolate(t, i.heldMeta, true); ok {
 					return s
 				}
 			}
@@ -150,19 +170,34 @@ func (m *Messages) Resolve(i Issue) string {
 // underscore and goes on with ASCII letters, digits, underscores, dots and
 // hyphens. A placeholder whose entry is missing is kept as written, and so
 // is a brace that does not open a placeholder name. The template is read once:
-// a value that holds "{other}" is not filled in turn.
+// a value that holds "{other}" is not filled in turn. A value it writes is
+// taken as [Issue.WithMeta] takes it, and it panics where WithMeta would.
 func Interpolate(template string, meta map[string]any) string {
-	s, _ := interpolate(template, meta, false)
+	s, _ := interpolate(template, given(meta), false)
 	return s
 }
 
 // InterpolateFully is [Interpolate] that gives up when an entry is missing: it
 // returns "" and false then.
 func InterpolateFully(template string, meta map[string]any) (string, bool) {
-	return interpolate(template, meta, true)
+	return interpolate(template, given(meta), true)
 }
 
-func interpolate(template string, meta map[string]any, strict bool) (string, bool) {
+// given is meta, which a caller gave, read as an issue's metadata: each value
+// taken as WithMeta takes it when it is read.
+func given(meta map[string]any) func(string) (held, bool) {
+	return func(name string) (held, bool) {
+		v, ok := meta[name]
+		if !ok {
+			return held{}, false
+		}
+		return metaValueAs(v, "the value of {"+name+"}"), true
+	}
+}
+
+// interpolate fills template with the values value gives by name, which are
+// metadata as an issue holds it.
+func interpolate(template string, value func(string) (held, bool), strict bool) (string, bool) {
 	var out strings.Builder
 	rest := template
 	for {
@@ -174,7 +209,7 @@ func interpolate(template string, meta map[string]any, strict bool) (string, boo
 		after := rest[open+1:]
 		end := strings.IndexByte(after, '}')
 		if end >= 0 && isPlaceholderName(after[:end]) {
-			v, ok := meta[after[:end]]
+			v, ok := value(after[:end])
 			switch {
 			case ok:
 				out.WriteString(display(v))
@@ -209,10 +244,49 @@ func isPlaceholderName(name string) bool {
 	return true
 }
 
+// The most values one message writes of a metadata value, and how deep it goes
+// into values held in values; past either, what is left is written "…".
+const (
+	messageFormValues = 1000
+	messageFormDepth  = 16
+)
+
 // display writes a metadata value as Java's String.valueOf writes the value
 // Raoh for Java holds: strings without quotes, lists as [a, b], maps as
 // {k=v}, a float as Double.toString does, and a decimal as written.
-func display(v any) string {
+//
+// It calls no method of a type of the program's: what a String method gives
+// is code, which could panic, never return, or say anything. This package's
+// values and a time.Time are written as their own types write them; any other
+// value by its kind, a named string as its text and a slice as a list; and a
+// value whose kind holds nothing a message writes, a struct, a pointer, a
+// func or a chan, as its type's name, <main.Point>.
+//
+// It writes what an issue holds, a finite tree whose maps have keys that are
+// strings or integers (metadata.go). What it reads is bounded with what it
+// writes: a slice is read to the last element written, and a map with more
+// entries than are left to write is written {…} unread, since its entries are
+// written in the order of their keys, which every key is read to find. An
+// entry is read as the map gives it, key and value together, never looked up
+// again by its key.
+func display(h held) string {
+	f := messageForm{left: messageFormValues}
+	return f.write(h.value)
+}
+
+type messageForm struct {
+	left  int
+	depth int
+}
+
+// write writes v, a value it spends one of those left on, and "…" where none
+// is left, so that no more than messageFormValues are written in all whatever
+// calls it.
+func (f *messageForm) write(v any) string {
+	if f.left <= 0 {
+		return "…"
+	}
+	f.left--
 	switch x := v.(type) {
 	case nil:
 		return "null"
@@ -228,40 +302,81 @@ func display(v any) string {
 		return x.String()
 	case bool:
 		return strconv.FormatBool(x)
+	case temporalValue:
+		return x.String()
+	case URI:
+		return x.String()
+	case UUID:
+		return x.String()
+	case time.Time:
+		return x.String()
 	}
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
+	case reflect.Bool:
+		return strconv.FormatBool(rv.Bool())
+	case reflect.String:
+		return rv.String()
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return strconv.FormatInt(rv.Int(), 10)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return strconv.FormatUint(rv.Uint(), 10)
 	case reflect.Float32:
 		return floatToString(float32(rv.Float()))
 	case reflect.Float64:
 		return doubleToString(rv.Float())
-	case reflect.Slice, reflect.Array:
-		items := make([]string, rv.Len())
-		for i := range items {
-			items[i] = display(rv.Index(i).Interface())
-		}
-		return "[" + strings.Join(items, ", ") + "]"
-	case reflect.Map:
-		keys := rv.MapKeys()
-		names := make([]string, len(keys))
-		byName := map[string]reflect.Value{}
-		for i, k := range keys {
-			names[i] = display(k.Interface())
-			byName[names[i]] = k
-		}
-		slices.Sort(names)
-		entries := make([]string, len(names))
-		for i, n := range names {
-			entries[i] = n + "=" + display(rv.MapIndex(byName[n]).Interface())
-		}
-		return "{" + strings.Join(entries, ", ") + "}"
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return f.held(rv)
 	}
-	if s, ok := v.(interface{ String() string }); ok {
-		return s.String()
+	return "<" + rv.Type().String() + ">"
+}
+
+// held writes a slice, an array or a map, and the values it holds.
+func (f *messageForm) held(rv reflect.Value) string {
+	if f.depth >= messageFormDepth {
+		return "…"
 	}
-	return reflect.ValueOf(v).String()
+	f.depth++
+	defer func() { f.depth-- }()
+	var parts []string
+	if rv.Kind() != reflect.Map {
+		for i := range rv.Len() {
+			if f.left <= 0 {
+				parts = append(parts, "…")
+				break
+			}
+			parts = append(parts, f.write(rv.Index(i).Interface()))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	if rv.Len() > f.left {
+		return "{…}"
+	}
+	type entry struct{ key, value reflect.Value }
+	entries := make([]entry, 0, rv.Len())
+	for it := rv.MapRange(); it.Next(); {
+		entries = append(entries, entry{it.Key(), it.Value()})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return compareKeys(a.key, b.key) })
+	for _, e := range entries {
+		// An entry is a key and a value: one left writes only the key.
+		if f.left < 2 {
+			parts = append(parts, "…")
+			break
+		}
+		parts = append(parts, f.write(e.key.Interface())+"="+f.write(e.value.Interface()))
+	}
+	return "{" + strings.Join(parts, ", ") + "}"
+}
+
+// compareKeys orders two keys of one map of metadata, whose keys are strings or
+// integers (metadata.go), by their values: no two keys of one map are equal.
+func compareKeys(a, b reflect.Value) int {
+	switch a.Kind() {
+	case reflect.String:
+		return cmp.Compare(a.String(), b.String())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return cmp.Compare(a.Int(), b.Int())
+	}
+	return cmp.Compare(a.Uint(), b.Uint())
 }

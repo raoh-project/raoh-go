@@ -4,6 +4,80 @@ The major and minor version are the version of the Raoh Specification the module
 patch part is the module's own. A section's heading is the version alone; the release on GitHub
 gives its date.
 
+## Unreleased
+
+How a Go value is read as input is public, for code that hands Go values on to another reader of
+the input model and has to read them as the decoders do. `KindOf` gives a value's `Kind`, read
+from `AsBool`, `AsString`, `AsNumber`, `AsArray`, `AsObject` and `AsBytes` and from nothing else,
+and every decoder reads its input through these; `ActualOf` gives the `actual` of a
+`type_mismatch`. A `Number` keeps the representation it was handed over in: `Text` for a
+`json.Number`, `Integer` for an integer type, `Float` for a float with its width.
+
+The kind was named separately before, and said `string` or `object` of values the decoders of
+strings and objects refuse. A decoder now names them otherwise in `actual`:
+
+- a string that is not UTF-8 is `non-UTF-8 string`, not `string`
+- a nil `map[string]any` and a nil `*JSONObject` are `unknown`, not `object`
+- a `map[string]any` with a key that is not UTF-8 is `map with a non-UTF-8 key`, not `object`: it
+  is no object of the input model, whose member names are text, and a `Strict` used to report
+  such a key as an unknown field, its bytes in the issue. `Strict` and `Object` refuse it as
+  `type_mismatch` where they read members; neither reads it as having none, as they read what is
+  no object, so it does not pass by an unknown field or a missing optional one
+
+An issue holds only text, and a Go string can hold any bytes, which `encoding/json` writes with
+U+FFFD in their place: an issue that held them was written as another. What a caller configures
+that an issue may come to say is now refused with a panic where it is given, not where an input
+first makes an issue of it: field names, known fields, enum names, the literal, variant tags and
+the tag field, allowed strings, prefix, suffix, substring and pattern, messages, the code and
+message of `Refine`, path segments, an issue's code, message key, message and metadata, and the
+templates of `WithOverrides`, and the elements of `Contains` and `ContainsAll`, a named string or
+an array holding one included. `ParseProperties` gives an error for a text that is not UTF-8 and
+for a `\u` escape that leaves half a surrogate pair, which it wrote as U+FFFD. Package `encode`
+refuses object keys, enum names, variant tags and the tag field that are not UTF-8. This covers the
+text Raoh reads: a struct or a pointer in metadata, such as a `time.Time`, is the caller's and is
+not read, and `encoding/json` writes it as its type says.
+
+What an issue's metadata may hold is decided in one place, for a value a caller gives and for one
+a decoder found in the input alike. A value is refused if it holds a string or map key that is not
+UTF-8, a map whose keys are neither strings nor integers, nests deeper than 1000 (as a value that
+holds itself does), or
+holds more than 100000 values counted as its copy would hold them, so that a slice shared in many
+places counts in each and a value of a few dozen slices cannot copy into a billion. Each is counted
+from the value under its key: what `WithMeta` takes, `Meta` and `Render` give back, where `Meta`
+used to count the map of all the metadata as a level and panic on a value `WithMeta` took. A value
+a caller gives is refused with a panic; one a decoder found is named in words in its place, and
+the issue is made all the same: the duplicates of a `Unique` or `UniqueBy` list hold
+`non-UTF-8 string`, `value nested deeper than N`, `value holding more than N values`,
+`map whose keys are no strings or integers` or `map whose keys have exported methods` in place of
+such an element, where these used to panic or run without end. The list is held whole where it
+can be; otherwise each element is read by itself, one level down and with an equal share of the
+100000 values, and N is the bound it was read with. Whether an element is held depends on it
+alone; which words name one refused for more than one reason may depend on the order a map gives
+its entries in; past 100000 duplicates, the list keeps the first 99999 and ends with
+`and N more`, so `duplicates` is a list whatever it holds. `Interpolate` and `InterpolateFully`
+take each value they write as `WithMeta` does, and panic where it would.
+
+This breaks code that put a map with keys of another type in metadata, such as a `map[float64]T`,
+a `map[bool]T`, or a map keyed by a struct or by a type with exported methods, such as a
+`MarshalText`, harmless ones included: `WithMeta` panics on it now. Such a key reads as text only by a conversion of the program's, which an issue does not
+run; and a float key may be NaN, which equals no key, itself included. Convert the keys to strings
+before putting the map in an issue.
+
+A message writes a metadata value by what it holds and calls none of its methods. It used to call
+the `String` method of a type of the program's, which could panic or say anything; now a named
+string is written as its text, and a struct or a pointer of the program's as its type's name,
+`<main.Point>`. This package's values and a `time.Time` are written as before. A slice or map
+that holds itself used to recurse until the stack ran out, which no `recover` reaches; no issue
+holds one now. A message goes 16 deep and writes at most 1000 values, and writes `…` past either.
+The 1000 are counted where each value is written, a map's keys and values included, and a map
+with more entries than are left to write is written `{…}` without reading its keys. The entries
+of a map are read as the map gives them, key and value together, and ordered by their keys, which
+are strings or integers and so all unequal: a NaN key no longer makes a message panic.
+
+`KindOf` tells an object by its keys without sorting them or making a `JSONObject`. The
+`JSONObject` that `AsObject` makes of a map holds the members of the map at that moment in a map
+of its own, so a member added to the map later is neither among its names nor among its members.
+
 ## 0.9.0
 
 The first release. The decoders follow the Raoh Specification 0.9, and `scripts/conformance.sh`

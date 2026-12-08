@@ -32,7 +32,9 @@
 // [DecodeJSON] reads JSON text into the same shapes, with numbers as
 // json.Number and objects as *JSONObject to keep the members in the order
 // written; [AsObject] reads either kind of object, and [IsMissing] tells the
-// decoder of a field that its member is not there.
+// decoder of a field that its member is not there. [KindOf] says what a value
+// is as input, read from [AsBool], [AsString], [AsNumber], [AsArray],
+// [AsObject] and [AsBytes], which every decoder reads its input through.
 package raoh
 
 //go:generate go run ./internal/gen

@@ -247,21 +247,24 @@ func TestUniqueByCallsTheKeyOncePerElement(t *testing.T) {
 	}
 }
 
-func TestContainsAllOnALargeList(t *testing.T) {
-	const n = 20000
-	want := make([]int, n)
-	items := make([]any, n)
-	for i := range n {
-		want[i] = i
-		items[i] = n - 1 - i
-	}
-	d := raoh.List(raoh.Int()).ContainsAll(want...)
-	if _, err := d.Decode(items); err != nil {
-		t.Error(err)
-	}
-	if _, err := d.Decode(items[1:]); err == nil {
-		t.Error("an element is lacking")
-	}
+// ContainsAll looks the elements up in what the list holds, whether they are all there or one is
+// lacking: time in the list and the elements, not in their product.
+func TestContainsAllTakesTimeInTheListAndTheElements(t *testing.T) {
+	linearInTime(t, "ContainsAll", 300, func(n int) {
+		want := make([]int, n)
+		items := make([]any, n)
+		for i := range n {
+			want[i] = i
+			items[i] = n - 1 - i
+		}
+		d := raoh.List(raoh.Int()).ContainsAll(want...)
+		if _, err := d.Decode(items); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Decode(items[1:]); err == nil {
+			t.Fatal("an element is lacking")
+		}
+	})
 }
 
 func TestToSetKeepsANilElement(t *testing.T) {

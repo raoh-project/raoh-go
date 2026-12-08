@@ -25,8 +25,15 @@ type pathNode struct {
 	isIndex bool
 }
 
-// Key returns the path of the member name below p.
+// Key returns the path of the member name below p. It panics when name is not
+// UTF-8, which no member name of the input model is.
 func (p Path) Key(name string) Path {
+	return p.key(requireText(name, "a path segment"))
+}
+
+// key is Key of a name already known to be UTF-8: one the input or a decoder's
+// configuration holds.
+func (p Path) key(name string) Path {
 	return Path{node: &pathNode{parent: p.node, key: name}}
 }
 
@@ -130,7 +137,7 @@ func (p Path) Append(other Path) Path {
 		if n := nodes[i]; n.isIndex {
 			out = out.Index(n.index)
 		} else {
-			out = out.Key(n.key)
+			out = out.key(n.key)
 		}
 	}
 	return out
