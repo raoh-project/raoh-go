@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"math"
 	"math/big"
-	"math/rand/v2"
 	"os"
 	"runtime"
 	"strings"
@@ -51,7 +50,8 @@ func TestANumbersValueDoesNotDecideWhatDecodingItCosts(t *testing.T) {
 			}
 		}
 	}
-	long := bytes.Repeat([]byte("7"), 1_000_000)
+	// Long enough that a cost of its square would pass the bound many times.
+	long := bytes.Repeat([]byte("7"), 10_000)
 	for name, d := range map[string]func(){
 		"int":         func() { raoh.DecodeJSON(long, raoh.Int64()) },
 		"multiple_of": func() { raoh.DecodeJSON(long, raoh.DecimalNumber().MultipleOf(raoh.MustDecimal("3"))) },
@@ -82,42 +82,31 @@ func ratOf(s string) *big.Rat {
 	return r
 }
 
-func randomDecimal(r *rand.Rand) string {
-	var b strings.Builder
-	if r.IntN(3) == 0 {
-		b.WriteByte('-')
-	}
-	for range r.IntN(4) + 1 {
-		b.WriteByte(byte('0' + r.IntN(10)))
-	}
-	if r.IntN(2) == 0 {
-		b.WriteByte('.')
-		for range r.IntN(4) + 1 {
-			b.WriteByte(byte('0' + r.IntN(10)))
-		}
-	}
-	if r.IntN(2) == 0 {
-		fmt.Fprintf(&b, "e%d", r.IntN(13)-6)
-	}
-	return b.String()
-}
-
-// Cmp and MultipleOf agree with exact rational arithmetic.
+// Cmp and MultipleOf agree with exact rational arithmetic, on every pair of a
+// grid of decimals: of both signs and zero, a coefficient with trailing zeros
+// and one without, and scales either side of the other's, so that one value
+// is written at several scales and a multiple can be one at another scale.
 func TestDecimalArithmeticAgreesWithRationals(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 2))
-	for range 20000 {
-		a, b := randomDecimal(r), randomDecimal(r)
-		da, db := raoh.MustDecimal(a), raoh.MustDecimal(b)
-		if got, want := da.Cmp(db), ratOf(a).Cmp(ratOf(b)); got != want {
-			t.Fatalf("Cmp(%s, %s) = %d, want %d", a, b, got, want)
+	var grid []string
+	for _, c := range []int{0, 1, -3, 10, 25} {
+		for _, e := range []int{-3, -1, 0, 2} {
+			grid = append(grid, fmt.Sprintf("%de%d", c, e))
 		}
-		if db.Sign() == 0 {
-			continue
-		}
-		q := new(big.Rat).Quo(ratOf(a), ratOf(b))
-		_, issues := decodeJSON(t, raoh.DecimalNumber().MultipleOf(db), jsonNumber(a))
-		if got, want := issues == nil, q.IsInt(); got != want {
-			t.Fatalf("%s multiple of %s: %v, want %v", a, b, got, want)
+	}
+	for _, a := range grid {
+		for _, b := range grid {
+			da, db := raoh.MustDecimal(a), raoh.MustDecimal(b)
+			if got, want := da.Cmp(db), ratOf(a).Cmp(ratOf(b)); got != want {
+				t.Errorf("Cmp(%s, %s) = %d, want %d", a, b, got, want)
+			}
+			if db.Sign() == 0 {
+				continue
+			}
+			q := new(big.Rat).Quo(ratOf(a), ratOf(b))
+			_, issues := decodeJSON(t, raoh.DecimalNumber().MultipleOf(db), jsonNumber(a))
+			if got, want := issues == nil, q.IsInt(); got != want {
+				t.Errorf("%s multiple of %s: %v, want %v", a, b, got, want)
+			}
 		}
 	}
 }

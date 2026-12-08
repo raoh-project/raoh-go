@@ -60,6 +60,7 @@ func EnumOfWith[T any](values map[string]T, stringDecoder DecoderOf[string]) Enu
 		allowed = append(allowed, k)
 	}
 	slices.Sort(allowed)
+	names := metaValueAs(allowed, "the enum names")
 	str := decoderOf(stringDecoder, "EnumOfWith", "stringDecoder")
 	with := func(message *string) Decoder[any, T] {
 		return Decoder[any, T]{func(in any, at Path) outcome[T] {
@@ -71,7 +72,7 @@ func EnumOfWith[T any](values map[string]T, stringDecoder DecoderOf[string]) Enu
 				return succeed(v)
 			}
 			return invalid[T](withGiven(NewIssue(CodeInvalidFormat).WithMessageKey(KeyInvalidFormatEnum).
-				WithMeta("allowed", allowed).At(at), message))
+				withHeld("allowed", names).At(at), message))
 		}}
 	}
 	return EnumDecoder[T]{with(nil), with}
@@ -202,6 +203,7 @@ func discriminate[T any](tagField string, tag Decoder[any, string], byTag map[st
 		allowed = append(allowed, tag)
 	}
 	slices.Sort(allowed)
+	tags := metaValueAs(allowed, "the variant tags")
 	return Decoder[any, T]{func(in any, at Path) outcome[T] {
 		t := tag.run(in, at)
 		if t.failed() {
@@ -210,6 +212,6 @@ func discriminate[T any](tagField string, tag Decoder[any, string], byTag map[st
 		if d, ok := byTag[t.value]; ok {
 			return d.run(in, at)
 		}
-		return invalid[T](NewIssue(CodeNotAllowed).WithMeta("allowed", allowed).At(at.key(tagField)))
+		return invalid[T](NewIssue(CodeNotAllowed).withHeld("allowed", tags).At(at.key(tagField)))
 	}}
 }

@@ -97,9 +97,9 @@ func (l ListDecoder[T]) Size(n int) ListDecoder[T] {
 func (l ListDecoder[T]) Contains(element T) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "Contains")
 	requireNotNil(element, "Contains")
-	metaValueAs(element, "the element Contains requires")
+	expected := metaValueAs(element, "the element Contains requires")
 	return l.require(func(v []T) bool { return slices.ContainsFunc(v, func(e T) bool { return equal(e, element) }) },
-		func([]T) Issue { return NewIssue(CodeMissingElement).WithMeta("expected", element) })
+		func([]T) Issue { return NewIssue(CodeMissingElement).withHeld("expected", expected) })
 }
 
 // ContainsAll requires the list to hold every one of elements, compared with
@@ -116,23 +116,22 @@ func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 		requireNotNil(e, "ContainsAll")
 	}
 	required := slices.Clone(elements)
-	// The list of them is what expected holds, a level above each.
-	metaValueAs(required, "the elements ContainsAll requires")
+	expected := metaValueAs(required, "the elements ContainsAll requires")
 	return l.check(func(v []T) *Issue {
-		held := make(map[any]struct{}, len(v))
+		seen := make(map[any]struct{}, len(v))
 		for _, e := range v {
-			held[e] = struct{}{}
+			seen[e] = struct{}{}
 		}
 		var missing []T
 		for _, r := range required {
-			if _, ok := held[r]; !ok {
+			if _, ok := seen[r]; !ok {
 				missing = append(missing, r)
 			}
 		}
 		if missing == nil {
 			return nil
 		}
-		i := NewIssue(CodeMissingElements).WithMeta("expected", required).WithMeta("missing", missing)
+		i := NewIssue(CodeMissingElements).withHeld("expected", expected).WithMeta("missing", missing)
 		return &i
 	})
 }
@@ -200,7 +199,7 @@ func (l ListDecoder[T]) unique(key func(T) any) ListDecoder[T] {
 		if len(repeated) == 0 {
 			return nil
 		}
-		i := NewIssue(CodeDuplicateElement).WithMeta("duplicates", describedAll(repeated))
+		i := NewIssue(CodeDuplicateElement).withHeld("duplicates", heldAll(repeated))
 		return &i
 	})
 }

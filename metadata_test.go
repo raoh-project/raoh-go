@@ -39,6 +39,20 @@ func TestWhatAnIssueTookItGivesBack(t *testing.T) {
 	}
 }
 
+// The issues of one decoder share what its configuration put in them, and a
+// change to what Meta gives reaches none of them.
+func TestWhatMetaGivesIsTheCallersOwn(t *testing.T) {
+	d := raoh.String().OneOf("a", "b")
+	first := issuesIn(t, second(d.Decode("x"))).All()[0]
+	first.Meta()["allowed"].([]string)[0] = "changed"
+	again := issuesIn(t, second(d.Decode("x"))).All()[0]
+	if got := again.Meta()["allowed"].([]string)[0]; got != "a" {
+		t.Errorf("allowed is %q", got)
+	}
+}
+
+func second[A, B any](_ A, b B) B { return b }
+
 // What a decoder found in the input is named in words where an issue cannot
 // hold it, and the issue is made all the same.
 func TestADuplicateNoIssueCanHoldIsNamed(t *testing.T) {

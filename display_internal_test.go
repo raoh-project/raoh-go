@@ -57,6 +57,11 @@ func TestAValueHeldInItselfIsRefusedAsMetadata(t *testing.T) {
 		}()
 	}
 
+	// One slice held twice, beside itself and in a sibling, is held in nothing
+	// it holds.
+	x := []any{"a"}
+	NewIssue("custom").WithMeta("value", []any{[]any{x, x}, []any{x}})
+
 	view := []any{"x", nil}
 	view[1] = view[:1]
 	if got := display(NewIssue("custom").WithMeta("value", view).Meta()["value"]); got != "[x, [x]]" {

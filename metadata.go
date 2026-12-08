@@ -60,59 +60,58 @@ type holder struct {
 	len int
 }
 
+// held is a value as an issue holds it under a key: a copy metaCopy made, which
+// nothing changes, so that issues may share it. A decoder's configuration is
+// held once, when the decoder is built, and each issue it makes holds that.
+type held struct{ value any }
+
 // metaValue is v as an issue holds it under a key. It panics, naming what keeps
 // v from being metadata, where metaCopy refuses it.
-func metaValue(v any) any {
+func metaValue(v any) held {
 	return metaValueAs(v, "metadata")
 }
 
 // metaValueAs is metaValue with what naming v in the panic, as a decoder's
 // configuration is refused when the decoder is built.
-func metaValueAs(v any, what string) any {
-	defer func() {
-		if r := recover(); r != nil {
-			refusal, ok := r.(metaRefusal)
-			if !ok {
-				panic(r)
-			}
-			panic("raoh: " + what + " " + refusal.reason)
-		}
-	}()
-	return metaCopy(v, metaReading{})
+func metaValueAs(v any, what string) held {
+	copied, refusal := tryMetaCopy(v, metaReading{})
+	if refusal != nil {
+		panic("raoh: " + what + " " + refusal.reason)
+	}
+	return held{copied}
 }
 
-// described is v, a value a decoder found, as metadata holds it within a value
-// above levels deep under its key, and whether that is v: v itself where
-// metaCopy takes it, and otherwise the words for why it does not.
-func described(v any, above int) (held any, whole bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			refusal, ok := r.(metaRefusal)
-			if !ok {
-				panic(r)
-			}
-			held, whole = refusal.name, false
-		}
-	}()
-	metaCopy(v, metaReading{above: above})
-	return v, true
-}
-
-// describedAll is items, values a decoder found, as metadata holds the list of
-// them: items itself where metaCopy takes every one, and otherwise the list of
-// what described makes of each.
-func describedAll[T any](items []T) any {
+// heldAll is items, values a decoder found, as an issue holds the list of them
+// under a key: the copy of items where metaCopy takes it, and otherwise a list
+// with the copy of each element it takes and the words for why in place of
+// each it does not.
+func heldAll[T any](items []T) held {
+	if copied, refusal := tryMetaCopy(items, metaReading{}); refusal == nil {
+		return held{copied}
+	}
 	out := make([]any, len(items))
-	all := true
 	for n, item := range items {
-		var whole bool
-		out[n], whole = described(item, 1)
-		all = all && whole
+		copied, refusal := tryMetaCopy(item, metaReading{above: 1})
+		if refusal != nil {
+			copied = refusal.name
+		}
+		out[n] = copied
 	}
-	if all {
-		return items
-	}
-	return out
+	return held{out}
+}
+
+// tryMetaCopy is metaCopy(v, r), or why it refuses v.
+func tryMetaCopy(v any, r metaReading) (copied any, refusal *metaRefusal) {
+	defer func() {
+		if x := recover(); x != nil {
+			m, ok := x.(metaRefusal)
+			if !ok {
+				panic(x)
+			}
+			refusal = &m
+		}
+	}()
+	return metaCopy(v, r), nil
 }
 
 // metaCopy is v with every slice, array, map and interface of its tree copied,
@@ -222,5 +221,8 @@ func (r metaReading) entered(v reflect.Value) metaReading {
 	if r.above+len(r.holders) >= metaDepth {
 		panic(metaRefusal{"nests deeper than " + strconv.Itoa(metaDepth), "value nested deeper than " + strconv.Itoa(metaDepth)})
 	}
-	return metaReading{append(r.holders[:len(r.holders):len(r.holders)], at), r.above}
+	// The holders of r's siblings may share the array this appends to: metaCopy
+	// reads one value whole before the next, and each reads only the holders up
+	// to its own length, so a sibling's write past them is never read.
+	return metaReading{append(r.holders, at), r.above}
 }

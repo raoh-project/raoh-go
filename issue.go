@@ -81,11 +81,16 @@ func (i Issue) WithMessageKey(key string) Issue {
 // methods: a value of the program's type whose kind holds nothing a message
 // writes, a struct or a pointer, is written as its type's name.
 func (i Issue) WithMeta(key string, value any) Issue {
+	return i.withHeld(requireText(key, "a metadata key"), metaValue(value))
+}
+
+// withHeld returns i with h under key, as it is.
+func (i Issue) withHeld(key string, h held) Issue {
 	m := maps.Clone(i.meta)
 	if m == nil {
 		m = map[string]any{}
 	}
-	m[requireText(key, "a metadata key")] = metaValue(value)
+	m[key] = h.value
 	i.meta = m
 	return i
 }
@@ -107,7 +112,7 @@ func heldMeta(meta map[string]any) map[string]any {
 	}
 	out := make(map[string]any, len(meta))
 	for k, v := range meta {
-		out[requireText(k, "a metadata key")] = metaValue(v)
+		out[requireText(k, "a metadata key")] = metaValue(v).value
 	}
 	return out
 }

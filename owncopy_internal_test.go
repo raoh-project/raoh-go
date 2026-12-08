@@ -18,7 +18,7 @@ func TestAnOwnCopyIsEqualAndSharesNothing(t *testing.T) {
 		map[string]any{"a": []any(nil), "b": map[string]any(nil), "c": []any{map[string]any{}}},
 		[2][]int{nil, {1}}, [][2]any{{[]any(nil), map[string]any{}}},
 	} {
-		got := metaValue(v)
+		got := metaValue(v).value
 		if !reflect.DeepEqual(got, v) {
 			t.Errorf("metaValue(%#v) is %#v", v, got)
 		}

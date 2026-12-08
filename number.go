@@ -242,8 +242,9 @@ func (d IntDecoder[T]) MultipleOf(divisor T) IntDecoder[T] {
 // It panics when a value is repeated.
 func (d IntDecoder[T]) OneOf(allowed ...T) IntDecoder[T] {
 	sorted := sortedDistinct(allowed)
+	allowedMeta := metaValueAs(sorted, "the allowed values")
 	return d.require(func(v T) bool { _, ok := slices.BinarySearch(sorted, v); return ok }, func(v T) Issue {
-		return NewIssue(CodeNotAllowed).WithMeta("allowed", sorted).WithMeta("actual", v)
+		return NewIssue(CodeNotAllowed).withHeld("allowed", allowedMeta).WithMeta("actual", v)
 	})
 }
 
@@ -408,11 +409,12 @@ func floatNonPositive[T binaryFloat](s scalar[T]) scalar[T] {
 
 func floatOneOf[T binaryFloat](s scalar[T], allowed []T) scalar[T] {
 	sorted := sortedDistinctFunc(allowed, compareFloat[T])
+	allowedMeta := metaValueAs(sorted, "the allowed values")
 	return s.require(func(v T) bool {
 		_, ok := slices.BinarySearchFunc(sorted, v, compareFloat[T])
 		return ok
 	}, func(v T) Issue {
-		return NewIssue(CodeNotAllowed).WithMeta("allowed", sorted).WithMeta("actual", v)
+		return NewIssue(CodeNotAllowed).withHeld("allowed", allowedMeta).WithMeta("actual", v)
 	})
 }
 

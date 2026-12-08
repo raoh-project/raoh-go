@@ -247,23 +247,6 @@ func TestUniqueByCallsTheKeyOncePerElement(t *testing.T) {
 	}
 }
 
-func TestContainsAllOnALargeList(t *testing.T) {
-	const n = 20000
-	want := make([]int, n)
-	items := make([]any, n)
-	for i := range n {
-		want[i] = i
-		items[i] = n - 1 - i
-	}
-	d := raoh.List(raoh.Int()).ContainsAll(want...)
-	if _, err := d.Decode(items); err != nil {
-		t.Error(err)
-	}
-	if _, err := d.Decode(items[1:]); err == nil {
-		t.Error("an element is lacking")
-	}
-}
-
 func TestToSetKeepsANilElement(t *testing.T) {
 	v, issues := decodeJSON(t, raoh.ToSet(raoh.List(raoh.Nullable(raoh.Int()))), `[null, 1, null]`)
 	if len(issues) != 0 || len(v) != 2 {

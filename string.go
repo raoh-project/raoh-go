@@ -158,10 +158,11 @@ func (d StringDecoder) Contains(substring string) StringDecoder {
 // point, and actual. It panics when a string is repeated.
 func (d StringDecoder) OneOf(allowed ...string) StringDecoder {
 	sorted := sortedDistinct(requireTexts(allowed, "an allowed string"))
+	allowedMeta := metaValueAs(sorted, "the allowed strings")
 	return d.require(
 		func(v string) bool { _, ok := slices.BinarySearch(sorted, v); return ok },
 		func(v string) Issue {
-			return NewIssue(CodeNotAllowed).WithMeta("allowed", sorted).WithMeta("actual", v)
+			return NewIssue(CodeNotAllowed).withHeld("allowed", allowedMeta).WithMeta("actual", v)
 		})
 }
 
