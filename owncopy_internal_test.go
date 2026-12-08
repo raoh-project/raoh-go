@@ -24,7 +24,7 @@ func TestAnOwnCopyIsEqualAndSharesNothing(t *testing.T) {
 		}
 		var slow any
 		if v != nil {
-			slow = deepCopy(reflect.ValueOf(v), metaReading{}).Interface()
+			slow = deepCopy(reflect.ValueOf(v), newMetaReading(0)).Interface()
 		}
 		if !reflect.DeepEqual(got, slow) {
 			t.Errorf("metaValue(%#v) is %#v, and the copy through reflect %#v", v, got, slow)

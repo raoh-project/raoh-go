@@ -131,6 +131,15 @@ func TestTheKindIsWhatTheReadersAndTheDecodersRead(t *testing.T) {
 	}
 }
 
+// Telling an object reads its keys and makes nothing: the sorted names are
+// AsObject's to make.
+func TestTellingAnObjectMakesNothing(t *testing.T) {
+	m := map[string]any{"a": 1, "b": 2, "c": 3}
+	if n := testing.AllocsPerRun(10, func() { raoh.KindOf(m) }); n != 0 {
+		t.Errorf("KindOf allocates %v times", n)
+	}
+}
+
 // A number is given in the representation it was handed over in, by exactly
 // one of its readers.
 func TestANumberIsReadInTheRepresentationItWasHandedOverIn(t *testing.T) {

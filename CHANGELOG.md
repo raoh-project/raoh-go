@@ -39,12 +39,17 @@ not read, and `encoding/json` writes it as its type says.
 
 What an issue's metadata may hold is decided in one place, for a value a caller gives and for one
 a decoder found in the input alike. A value is refused if it holds a string or map key that is not
-UTF-8, holds itself, or nests deeper than 1000, counted from the value under its key: what
-`WithMeta` takes, `Meta` and `Render` give back, where `Meta` used to count the map of all the
-metadata as a level and panic on a value `WithMeta` took. A value a caller gives is refused with a
-panic; one a decoder found is named in words in its place, and the issue is made all the same: the
-duplicates of a `Unique` or `UniqueBy` list hold `non-UTF-8 string`, `value that holds itself` or
-`value nested deeper than 1000` in place of such an element, where the last two used to panic.
+UTF-8, a map whose keys are neither strings nor integers (the keys `encoding/json` writes; a float
+key such as NaN is no longer taken), nests deeper than 1000 (as a value that holds itself does), or
+holds more than 100000 values counted as its copy would hold them, so that a slice shared in many
+places counts in each and a value of a few dozen slices cannot copy into a billion. Each is counted
+from the value under its key: what `WithMeta` takes, `Meta` and `Render` give back, where `Meta`
+used to count the map of all the metadata as a level and panic on a value `WithMeta` took. A value
+a caller gives is refused with a panic; one a decoder found is named in words in its place, and
+the issue is made all the same: the duplicates of a `Unique` or `UniqueBy` list hold
+`non-UTF-8 string`, `value nested deeper than 1000`, `value holding more than 100000 values` or
+`map whose keys are no strings or integers` in place of such an element, where these used to panic
+or run without end.
 
 A message writes a metadata value by what it holds and calls none of its methods. It used to call
 the `String` method of a type of the program's, which could panic or say anything; now a named
@@ -52,9 +57,12 @@ string is written as its text, and a struct or a pointer of the program's as its
 `<main.Point>`. This package's values and a `time.Time` are written as before. A slice or map
 that holds itself used to recurse until the stack ran out, which no `recover` reaches; no issue
 holds one now. A message goes 16 deep and writes at most 1000 values, and writes `…` past either.
-A map with more entries than are left to write is written `{…}` without reading its keys. The
-entries of a map are ordered by their keys' values, not by how the keys are written, so two keys
-written alike, such as two structs, keep their own values.
+The 1000 are counted where each value is written, a map's keys and values included, and a map
+with more entries than are left to write is written `{…}` without reading its keys. The entries
+of a map are read as the map gives them, key and value together, and ordered by their keys, which
+are strings or integers and so all unequal: a NaN key no longer makes a message panic.
+
+`KindOf` tells an object by its keys without sorting them or making a `JSONObject`.
 
 ## 0.9.0
 

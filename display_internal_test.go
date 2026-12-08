@@ -104,18 +104,17 @@ func TestAMessageSaysWhereItStopped(t *testing.T) {
 	for i := range 600 {
 		half[i] = i
 	}
-	if got := display(half); !strings.HasPrefix(got, "{0=0, 1=1, 2=2") || !strings.HasSuffix(got, "498=498, 499=499, …}") {
+	// The map, then 499 keys and their values: 999, and one left for no entry.
+	if got := display(half); !strings.HasPrefix(got, "{0=0, 1=1, 2=2") || !strings.HasSuffix(got, "497=497, 498=498, …}") {
 		t.Errorf("display(half) = %.40q … %q", got, got[len(got)-30:])
 	}
 }
 
-// Two keys written alike are two entries, each with its own value, in an order
-// that does not depend on the map's.
-func TestKeysWrittenAlikeKeepTheirValues(t *testing.T) {
-	m := map[point]string{{1, 0}: "first", {2, 0}: "second"}
-	for range 20 {
-		if got := display(m); got != "{<raoh.point>=first, <raoh.point>=second}" {
-			t.Fatalf("display(m) = %q", got)
-		}
+// An entry of a map with one value left is not begun: its key and its value
+// would be two.
+func TestAMessageWritesNoMoreThanIsLeft(t *testing.T) {
+	f := messageForm{left: 4}
+	if got := f.write(map[string]int{"a": 1, "b": 2}); got != "{a=1, …}" || f.left < 0 {
+		t.Errorf("%q, %d left", got, f.left)
 	}
 }

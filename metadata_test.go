@@ -3,10 +3,37 @@ package raoh_test
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/raoh-project/raoh-go"
 )
+
+// shared is a list of depth levels, each holding the one below twice: depth
+// slices, which a copy would make 2^depth.
+func shared(depth int) any {
+	var v any = "leaf"
+	for range depth {
+		v = []any{v, v}
+	}
+	return v
+}
+
+// What a caller gives an issue is refused where it is no metadata: a map whose
+// keys are neither strings nor integers, so that a message orders a map's
+// entries by keys that are all unequal, and a value whose copy would hold more
+// than 100000 values, however few it holds itself.
+func TestWhatIsNoMetadataIsRefusedWhereItIsGiven(t *testing.T) {
+	for name, v := range map[string]any{
+		"a map keyed by floats": map[float64]string{math.NaN(): "x"},
+		"a list sharing parts":  shared(30),
+	} {
+		if !panics(func() { raoh.NewIssue("custom").WithMeta("value", v) }) {
+			t.Errorf("%s: taken", name)
+		}
+	}
+	raoh.NewIssue("custom").WithMeta("value", map[label]uint8{"a": 1})
+}
 
 // nested is v held in depth slices, one inside the other.
 func nested(depth int, v any) any {
@@ -64,8 +91,10 @@ func TestADuplicateNoIssueCanHoldIsNamed(t *testing.T) {
 		input any
 		says  string
 	}{
-		"a map that holds itself":   {self, "value that holds itself"},
+		"a map that holds itself":   {self, "value nested deeper than 1000"},
 		"a list as deep as allowed": {deep, "value nested deeper than 1000"},
+		"a list sharing its parts":  {shared(30), "value holding more than 100000 values"},
+		"a map keyed by floats":     {map[float64]int{math.NaN(): 1}, "map whose keys are no strings or integers"},
 	} {
 		_, err := raoh.List(accept).UniqueBy(func(any) int { return 0 }).Decode([]any{c.input, c.input})
 		issue := issuesIn(t, err).All()[0]

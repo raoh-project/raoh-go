@@ -247,13 +247,13 @@ const (
 // value whose kind holds nothing a message writes, a struct, a pointer, a
 // func or a chan, as its type's name, <main.Point>.
 //
-// It writes what an issue holds, which holds no slice or map in itself
-// (metadata.go). What it reads is bounded with what it writes: a slice is read
-// to the last element written, and a map with more entries than are left to
-// write is written {…} unread, since its entries are written in the order of
-// their keys, which every key is read to find. Two keys are ordered by their
-// values, not by how they are written, so two written alike are two entries
-// still, in an order that does not depend on the map's.
+// It writes what an issue holds, a finite tree whose maps have keys that are
+// strings or integers (metadata.go). What it reads is bounded with what it
+// writes: a slice is read to the last element written, and a map with more
+// entries than are left to write is written {…} unread, since its entries are
+// written in the order of their keys, which every key is read to find. An
+// entry is read as the map gives it, key and value together, never looked up
+// again by its key.
 func display(v any) string {
 	f := messageForm{left: messageFormValues}
 	return f.write(v)
@@ -264,7 +264,13 @@ type messageForm struct {
 	depth int
 }
 
+// write writes v, a value it spends one of those left on, and "…" where none
+// is left, so that no more than messageFormValues are written in all whatever
+// calls it.
 func (f *messageForm) write(v any) string {
+	if f.left <= 0 {
+		return "…"
+	}
 	f.left--
 	switch x := v.(type) {
 	case nil:
@@ -331,70 +337,31 @@ func (f *messageForm) held(rv reflect.Value) string {
 	if rv.Len() > f.left {
 		return "{…}"
 	}
-	keys := rv.MapKeys()
-	slices.SortFunc(keys, compareKeys)
-	for _, k := range keys {
-		if f.left <= 0 {
+	type entry struct{ key, value reflect.Value }
+	entries := make([]entry, 0, rv.Len())
+	for it := rv.MapRange(); it.Next(); {
+		entries = append(entries, entry{it.Key(), it.Value()})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return compareKeys(a.key, b.key) })
+	for _, e := range entries {
+		// An entry is a key and a value: one left writes only the key.
+		if f.left < 2 {
 			parts = append(parts, "…")
 			break
 		}
-		parts = append(parts, f.write(k.Interface())+"="+f.write(rv.MapIndex(k).Interface()))
+		parts = append(parts, f.write(e.key.Interface())+"="+f.write(e.value.Interface()))
 	}
 	return "{" + strings.Join(parts, ", ") + "}"
 }
 
-// compareKeys orders two keys of one map by their values, as fmt orders the
-// keys of a map it prints: numbers, strings and booleans as themselves, arrays
-// and structs by their elements and fields in turn, pointers and channels by
-// address, and interfaces by the type, nil first, and then by the value. It
-// calls no method of the keys.
+// compareKeys orders two keys of one map of metadata, whose keys are strings or
+// integers (metadata.go), by their values: no two keys of one map are equal.
 func compareKeys(a, b reflect.Value) int {
 	switch a.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return cmp.Compare(a.Int(), b.Int())
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return cmp.Compare(a.Uint(), b.Uint())
 	case reflect.String:
 		return cmp.Compare(a.String(), b.String())
-	case reflect.Float32, reflect.Float64:
-		return cmp.Compare(a.Float(), b.Float())
-	case reflect.Complex64, reflect.Complex128:
-		if c := cmp.Compare(real(a.Complex()), real(b.Complex())); c != 0 {
-			return c
-		}
-		return cmp.Compare(imag(a.Complex()), imag(b.Complex()))
-	case reflect.Bool:
-		return cmp.Compare(boolRank(a.Bool()), boolRank(b.Bool()))
-	case reflect.Pointer, reflect.UnsafePointer, reflect.Chan:
-		return cmp.Compare(a.Pointer(), b.Pointer())
-	case reflect.Array:
-		for i := range a.Len() {
-			if c := compareKeys(a.Index(i), b.Index(i)); c != 0 {
-				return c
-			}
-		}
-	case reflect.Struct:
-		for i := range a.NumField() {
-			if c := compareKeys(a.Field(i), b.Field(i)); c != 0 {
-				return c
-			}
-		}
-	case reflect.Interface:
-		switch {
-		case a.IsNil() || b.IsNil():
-			return cmp.Compare(boolRank(!a.IsNil()), boolRank(!b.IsNil()))
-		case a.Elem().Type() != b.Elem().Type():
-			return cmp.Compare(a.Elem().Type().String(), b.Elem().Type().String())
-		}
-		return compareKeys(a.Elem(), b.Elem())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return cmp.Compare(a.Int(), b.Int())
 	}
-	return 0
-}
-
-// boolRank is 1 for true and 0 for false.
-func boolRank(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
+	return cmp.Compare(a.Uint(), b.Uint())
 }

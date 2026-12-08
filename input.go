@@ -90,7 +90,8 @@ func (k Kind) String() string {
 }
 
 // KindOf returns the kind of v. It is read from the readers of the kinds and
-// from nothing else, so v is of a kind exactly when the reader of that kind
+// from nothing else, an object from what AsObject tells one by before it
+// sorts the names, so v is of a kind exactly when the reader of that kind
 // reads it.
 func KindOf(v any) Kind {
 	if IsMissing(v) {
@@ -111,7 +112,7 @@ func KindOf(v any) Kind {
 	if _, ok := AsArray(v); ok {
 		return KindArray
 	}
-	if _, ok := AsObject(v); ok {
+	if objectIn(v).isObject() {
 		return KindObject
 	}
 	if _, ok := AsBytes(v); ok {
@@ -127,13 +128,11 @@ func KindOf(v any) Kind {
 func ActualOf(v any) string {
 	k := KindOf(v)
 	if k == KindUnknown {
-		switch x := plain(v).(type) {
-		case string:
+		if _, ok := plain(v).(string); ok {
 			return "non-UTF-8 string"
-		case map[string]any:
-			if x != nil {
-				return "map with a non-UTF-8 key"
-			}
+		}
+		if objectIn(v).malformed {
+			return "map with a non-UTF-8 key"
 		}
 	}
 	return k.String()
@@ -252,24 +251,54 @@ type JSONObject struct {
 // with a key that is not UTF-8 is no object of the input model, whose member
 // names are text, as a string that is not UTF-8 is no string of it.
 func AsObject(v any) (*JSONObject, bool) {
+	s := objectIn(v)
+	return s.read(), s.isObject()
+}
+
+// objectShape is what a value is as an object of the input model: a
+// *JSONObject, or the members of a map[string]any, where it is one; and
+// whether it is a map[string]any with a key that is not UTF-8, shaped as an
+// object but none of the input model. It is where a value is recognised as an
+// object, and KindOf, ActualOf, AsObject and readObject all ask it.
+type objectShape struct {
+	object    *JSONObject
+	members   map[string]any
+	malformed bool
+}
+
+// objectIn is v as objectShape says. It reads each key of a map once, and
+// sorts nothing: telling an object costs no more than its keys.
+func objectIn(v any) objectShape {
 	switch o := plain(v).(type) {
 	case *JSONObject:
-		return o, o != nil
+		return objectShape{object: o}
 	case map[string]any:
 		if o == nil {
-			return nil, false
+			return objectShape{}
 		}
-		names := make([]string, 0, len(o))
 		for k := range o {
 			if !isText(k) {
-				return nil, false
+				return objectShape{malformed: true}
 			}
-			names = append(names, k)
 		}
-		slices.Sort(names)
-		return &JSONObject{names, o}, true
+		return objectShape{members: o}
 	}
-	return nil, false
+	return objectShape{}
+}
+
+func (s objectShape) isObject() bool { return s.object != nil || s.members != nil }
+
+// read is the object, its member names sorted, or nil where there is none.
+func (s objectShape) read() *JSONObject {
+	if s.members == nil {
+		return s.object
+	}
+	names := make([]string, 0, len(s.members))
+	for k := range s.members {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	return &JSONObject{names, s.members}
 }
 
 // readObject reads in where a decoder reads the members of an object: the
@@ -281,14 +310,12 @@ func AsObject(v any) (*JSONObject, bool) {
 // members it has: so every decoder that reads members refuses it where it reads
 // them, as one that reads an object refuses what is none.
 func readObject(in any, at Path) (*JSONObject, *Issue) {
-	if m, ok := AsObject(in); ok {
-		return m, nil
-	}
-	if x, ok := plain(in).(map[string]any); ok && x != nil {
+	s := objectIn(in)
+	if s.malformed {
 		i := unexpected("object", in).At(at)
 		return nil, &i
 	}
-	return nil, nil
+	return s.read(), nil
 }
 
 // Len returns the number of members.

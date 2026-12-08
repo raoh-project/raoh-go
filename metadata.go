@@ -3,21 +3,24 @@ package raoh
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"strconv"
 )
 
 // What an issue's metadata holds, decided in one place.
 //
 // Metadata is a tree of values like JSON's: scalars, and slices, arrays, maps
-// and interfaces holding more of them. An issue holds a copy of its own of every
-// slice, array, map and interface in it, at any depth, and refuses a tree that
-// holds a string or a map key that is not UTF-8, that holds itself, or that nests
-// deeper than metaDepth. A struct or a pointer in the tree, such as a
-// time.Time, is a value of the caller's: it is held as it was given, and
-// nothing in it is read, so Raoh says nothing of what it holds, the text in it
-// included, and encoding/json writes it as its type says, a MarshalJSON of the
-// program's included.
+// and interfaces holding more of them, a map's keys being strings or integers,
+// as JSON's member names are text and encoding/json writes an integer key as
+// one. An issue holds a copy of its own of every slice, array, map and
+// interface in it, at any depth, and refuses a tree that holds a string or a
+// map key that is not UTF-8, a map whose keys are of another kind, that nests
+// deeper than metaDepth, a value that holds itself included, or that holds
+// more than metaValues values in all, counted as the copy would make them, so
+// that a value sharing one slice in many places counts each place. A struct or
+// a pointer in the tree, such as a time.Time, is a value of the caller's: it is
+// held as it was given, and nothing in it is read, so Raoh says nothing of what
+// it holds, the text in it included, and encoding/json writes it as its type
+// says, a MarshalJSON of the program's included.
 //
 // metaCopy is that one reading, and every use of metadata asks it:
 //
@@ -28,11 +31,21 @@ import (
 //   - a value a decoder found in the input, which no one chose, is named in
 //     words where metaCopy refuses it, and the issue is made all the same;
 //   - Meta and Render copy what an issue holds with it again, which it cannot
-//     refuse, since depth is counted the same way from the value under each key.
+//     refuse, since its depth and its values are counted the same way from the
+//     value under each key.
+//
+// So what reads an issue's metadata, such as a message, reads a finite tree
+// whose maps have keys that order as numbers or as text, and need not ask.
 
 // metaDepth is how deep a value under one key of an issue's metadata may nest:
 // how many non-empty slices and maps may hold one another within it.
 const metaDepth = 1000
+
+// metaValues is how many values a value under one key of an issue's metadata
+// may hold in all: the elements of its slices and arrays and the entries of
+// its maps. A message writes at most messageFormValues of them; what
+// holds a hundred times as many is data, not what an issue says.
+const metaValues = 100_000
 
 // metaRefusal is why metaCopy refuses a value, and the words a value a decoder
 // found is named with in its place.
@@ -45,19 +58,19 @@ type metaRefusal struct {
 // ActualOf names such an input.
 const nonUTF8String = "non-UTF-8 string"
 
-// metaReading is where metaCopy is within the value under one key: the
-// non-empty slices and maps it is inside of, and how many levels held that
-// value before them.
+// metaReading is where metaCopy is within the value under one key: how many
+// non-empty slices and maps it is inside of, and how many values are left to
+// the whole of the reading, which every part of it shares.
 type metaReading struct {
-	holders []holder
-	above   int
+	depth int
+	left  *int
 }
 
-// holder is a slice or a map that values are held in: where it starts, and
-// how many it holds, since a shorter slice of the same array is another.
-type holder struct {
-	at  uintptr
-	len int
+// newMetaReading is a reading of a value depth levels deep under its key, with
+// metaValues values left to it.
+func newMetaReading(depth int) metaReading {
+	left := metaValues
+	return metaReading{depth, &left}
 }
 
 // held is a value as an issue holds it under a key: a copy metaCopy made, which
@@ -74,7 +87,7 @@ func metaValue(v any) held {
 // metaValueAs is metaValue with what naming v in the panic, as a decoder's
 // configuration is refused when the decoder is built.
 func metaValueAs(v any, what string) held {
-	copied, refusal := tryMetaCopy(v, metaReading{})
+	copied, refusal := tryMetaCopy(v, newMetaReading(0))
 	if refusal != nil {
 		panic("raoh: " + what + " " + refusal.reason)
 	}
@@ -84,20 +97,27 @@ func metaValueAs(v any, what string) held {
 // heldAll is items, values a decoder found, as an issue holds the list of them
 // under a key: the copy of items where metaCopy takes it, and otherwise a list
 // with the copy of each element it takes and the words for why in place of
-// each it does not.
+// each it does not, or the words for why where metaCopy refuses that list too.
+// The elements share one reading's values, so that what they cost in all is
+// bounded as one value's is.
 func heldAll[T any](items []T) held {
-	if copied, refusal := tryMetaCopy(items, metaReading{}); refusal == nil {
+	if copied, refusal := tryMetaCopy(items, newMetaReading(0)); refusal == nil {
 		return held{copied}
 	}
 	out := make([]any, len(items))
+	each := newMetaReading(1)
 	for n, item := range items {
-		copied, refusal := tryMetaCopy(item, metaReading{above: 1})
+		copied, refusal := tryMetaCopy(item, each)
 		if refusal != nil {
 			copied = refusal.name
 		}
 		out[n] = copied
 	}
-	return held{out}
+	copied, refusal := tryMetaCopy(out, newMetaReading(0))
+	if refusal != nil {
+		return held{refusal.name}
+	}
+	return held{copied}
 }
 
 // tryMetaCopy is metaCopy(v, r), or why it refuses v.
@@ -119,7 +139,8 @@ func tryMetaCopy(v any, r metaReading) (copied any, refusal *metaRefusal) {
 // caller's. A nil slice or map stays nil, whichever way it is copied: a test
 // holds the copy without reflect to what deepCopy gives. It panics with a
 // metaRefusal where v is no metadata, before the stack, which no recover
-// reaches, runs out on a value that holds itself or nests without end.
+// reaches, runs out on a value that holds itself or nests without end, and
+// before it makes a slice or map that would take it past metaValues.
 func metaCopy(v any, r metaReading) any {
 	switch x := v.(type) {
 	case string:
@@ -169,6 +190,7 @@ func deepCopy(v reflect.Value, r metaReading) reflect.Value {
 		}
 		return out
 	case reflect.Array:
+		r.spend(v.Len())
 		out := reflect.New(v.Type()).Elem()
 		for i := range v.Len() {
 			out.Index(i).Set(deepCopy(v.Index(i), r))
@@ -178,6 +200,7 @@ func deepCopy(v reflect.Value, r metaReading) reflect.Value {
 		if v.IsNil() {
 			return v
 		}
+		metaKeys(v.Type().Key())
 		inner := r.entered(v)
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
 		for it := v.MapRange(); it.Next(); {
@@ -207,22 +230,39 @@ func metaText(s string) string {
 	return s
 }
 
-// entered is r inside the slice or map v as well. It refuses v where r is
-// inside v already, or as deep as metaDepth. An empty slice holds nothing to be
-// inside, and shares its address with other empty slices, so it is not one.
+// metaKeys refuses a map whose keys are neither strings nor integers.
+func metaKeys(key reflect.Type) {
+	switch key.Kind() {
+	case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return
+	}
+	panic(metaRefusal{"holds a map whose keys are " + key.String() + ", where a key is a string or an integer",
+		"map whose keys are no strings or integers"})
+}
+
+// entered is r inside the non-empty slice or map v as well, with its values
+// spent. It refuses v where that is deeper than metaDepth: a value that holds
+// itself nests without end, so it is refused here too. An empty slice or map
+// holds nothing to be inside.
 func (r metaReading) entered(v reflect.Value) metaReading {
 	if v.Len() == 0 {
 		return r
 	}
-	at := holder{v.Pointer(), v.Len()}
-	if slices.Contains(r.holders, at) {
-		panic(metaRefusal{"holds itself, and no copy of it is finite", "value that holds itself"})
+	if r.depth >= metaDepth {
+		panic(metaRefusal{"nests deeper than " + strconv.Itoa(metaDepth) + ", or holds itself",
+			"value nested deeper than " + strconv.Itoa(metaDepth)})
 	}
-	if r.above+len(r.holders) >= metaDepth {
-		panic(metaRefusal{"nests deeper than " + strconv.Itoa(metaDepth), "value nested deeper than " + strconv.Itoa(metaDepth)})
+	r.spend(v.Len())
+	return metaReading{r.depth + 1, r.left}
+}
+
+// spend takes n values from what is left to r, and refuses the value where
+// that leaves less than none.
+func (r metaReading) spend(n int) {
+	*r.left -= n
+	if *r.left < 0 {
+		panic(metaRefusal{"holds more than " + strconv.Itoa(metaValues) + " values",
+			"value holding more than " + strconv.Itoa(metaValues) + " values"})
 	}
-	// The holders of r's siblings may share the array this appends to: metaCopy
-	// reads one value whole before the next, and each reads only the holders up
-	// to its own length, so a sibling's write past them is never read.
-	return metaReading{append(r.holders, at), r.above}
 }

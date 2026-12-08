@@ -182,19 +182,30 @@ func observeMeta(v any) (any, error) {
 		}
 		return out, nil
 	case reflect.Map:
+		// A key of metadata is a string or an integer, so its text names it:
+		// no two keys of one map are written alike.
 		out := map[string]any{}
-		keys := rv.MapKeys()
-		sort.Slice(keys, func(a, b int) bool { return fmt.Sprint(keys[a]) < fmt.Sprint(keys[b]) })
-		for _, k := range keys {
-			o, err := observeMeta(rv.MapIndex(k).Interface())
+		for it := rv.MapRange(); it.Next(); {
+			o, err := observeMeta(it.Value().Interface())
 			if err != nil {
 				return nil, err
 			}
-			out[fmt.Sprint(k.Interface())] = o
+			out[keyText(it.Key())] = o
 		}
 		return out, nil
 	}
 	return nil, fmt.Errorf("no observation is known for a %T in metadata", v)
+}
+
+// keyText is a key of metadata, a string or an integer, as JSON names a member.
+func keyText(k reflect.Value) string {
+	switch k.Kind() {
+	case reflect.String:
+		return k.String()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(k.Int(), 10)
+	}
+	return strconv.FormatUint(k.Uint(), 10)
 }
 
 // materialise builds the value an observation of t denotes, as the runner

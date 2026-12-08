@@ -128,8 +128,9 @@ the `line` and `column` where it stopped being JSON.
 these and nothing else, and a value is of a kind exactly when the reader of that kind reads it, so
 code that hands Go values on to another reader of the input model, such as an adapter for a library
 in another language, reads them as the decoders do by asking the same. A string that is not UTF-8,
-a nil map and a value of any other type are `raoh.KindUnknown`, which every decoder refuses as
-`type_mismatch` with the `actual` that `raoh.ActualOf` gives. A `raoh.Number` keeps the
+a nil map and a value of any other type are `raoh.KindUnknown`. A decoder that reads a kind refuses
+what is not of it as `type_mismatch` with the `actual` that `raoh.ActualOf` gives; one that reads no
+kind, such as one made with `NewDecoder`, takes it as it takes any other value. A `raoh.Number` keeps the
 representation it was handed over in, the text of a `json.Number`, an integer or a float, since
 decoders read them differently: a `float64` that is an integer is an integer to `Int64()`, where
 the text `1.0` is not.
