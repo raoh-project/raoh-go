@@ -69,15 +69,14 @@ func TestASpendPastWhatIsLeftTakesNothing(t *testing.T) {
 }
 
 // Whether a duplicate is held depends on it alone: an element refused before
-// it takes nothing from it, whichever of its entries it read before it was
-// refused. Run again, the map gives its entries in another order.
+// it takes nothing from it, though it spent its length before a string at its
+// end refused it.
 func TestADuplicateIsHeldOrNamedByItselfAlone(t *testing.T) {
-	refused := map[string]any{"big": make([]int, 60_000), "\xff": nil}
+	refused := make([]any, 60_000)
+	refused[len(refused)-1] = "\xff"
 	items := []any{refused, make([]int, 40_000)}
-	for range 20 {
-		if list := heldAll(items).value.([]any); reflect.TypeOf(list[1]) != reflect.TypeOf(items[1]) {
-			t.Fatalf("the second element is %v", list[1])
-		}
+	if list := heldAll(items).value.([]any); reflect.TypeOf(list[1]) != reflect.TypeOf(items[1]) {
+		t.Fatalf("the second element is %v", list[1])
 	}
 }
 

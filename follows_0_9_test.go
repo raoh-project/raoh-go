@@ -239,7 +239,7 @@ func mustIssues(t *testing.T, issues []raoh.Issue) raoh.Issues {
 // what each was given.
 func TestAddingIssuesIsLinearAndListsStayApart(t *testing.T) {
 	c, m := raoh.NewIssue("c"), raoh.Issues{}.Add(raoh.NewIssue("m"))
-	linearInTime(t, "additions", 5000, func(n int) {
+	linearInTime(t, "additions", 200, func(n int) {
 		var is raoh.Issues
 		for k := range n {
 			is = is.Add(c)

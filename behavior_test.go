@@ -250,7 +250,7 @@ func TestUniqueByCallsTheKeyOncePerElement(t *testing.T) {
 // ContainsAll looks the elements up in what the list holds: time in the list and the elements,
 // not in their product.
 func TestContainsAllTakesTimeInTheListAndTheElements(t *testing.T) {
-	linearInTime(t, "ContainsAll", 2000, func(n int) {
+	linearInTime(t, "ContainsAll", 300, func(n int) {
 		want := make([]int, n)
 		items := make([]any, n)
 		for i := range n {

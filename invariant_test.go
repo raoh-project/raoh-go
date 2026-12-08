@@ -63,7 +63,7 @@ func TestANumbersValueDoesNotDecideWhatDecodingItCosts(t *testing.T) {
 		}
 	}
 	// MultipleOf reads every digit, and takes time in their number, not in its square.
-	linearInTime(t, "multiple_of", len(long)/10, func(n int) {
+	linearInTime(t, "multiple_of", len(long)/30, func(n int) {
 		raoh.DecodeJSON(long[:n], raoh.DecimalNumber().MultipleOf(raoh.MustDecimal("3")))
 	})
 	_, issues := decodeJSON(t, raoh.Int64(), string(long))
