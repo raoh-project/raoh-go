@@ -27,8 +27,8 @@ import (
 //   - a boolean: a value of any type whose underlying type is bool
 //   - a string: a value of any type whose underlying type is string, except
 //     json.Number
-//   - a number: json.Number, or a value of any integer or float type, named
-//     types such as time.Duration included
+//   - a number: a json.Number that holds a JSON number, or a value of any
+//     integer or float type, named types such as time.Duration included
 //   - an array: a value of any type whose underlying type is []any
 //   - bytes: a value of any type whose underlying type is []byte, which only
 //     [Bytes] reads; DecodeJSON never gives one
@@ -126,8 +126,9 @@ func KindOf(v any) Kind {
 
 // ActualOf returns what an issue's actual says v is: the word of its kind,
 // and for a string that is not UTF-8, which is no string of the input model,
-// "non-UTF-8 string", and for a map[string]any with a key that is not UTF-8,
-// "map with a non-UTF-8 key".
+// "non-UTF-8 string", for a map[string]any with a key that is not UTF-8,
+// "map with a non-UTF-8 key", and for a json.Number that holds no JSON number,
+// "json.Number that is not a JSON number".
 func ActualOf(v any) string {
 	k := KindOf(v)
 	if k == KindUnknown {
@@ -136,6 +137,9 @@ func ActualOf(v any) string {
 		}
 		if objectIn(v).malformed {
 			return mapWithNonUTF8Key
+		}
+		if _, ok := plain(v).(json.Number); ok {
+			return "json.Number that is not a JSON number"
 		}
 	}
 	return k.String()
@@ -186,11 +190,60 @@ type Number struct {
 	v any
 }
 
-// AsNumber returns v as a Number if it is one: a json.Number, or a value of
-// any integer or float type.
+// isJSONNumber reports whether s is a JSON number, all of it and nothing
+// around it: -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?. It reads the text
+// only, so a number of any size or exponent is one.
+func isJSONNumber(s string) bool {
+	i := 0
+	digits := func() bool {
+		start := i
+		for i < len(s) && isDigit(s[i]) {
+			i++
+		}
+		return i > start
+	}
+	if i < len(s) && s[i] == '-' {
+		i++
+	}
+	switch {
+	case i < len(s) && s[i] == '0':
+		i++
+	case !digits():
+		return false
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		if !digits() {
+			return false
+		}
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		if !digits() {
+			return false
+		}
+	}
+	return i == len(s)
+}
+
+// AsNumber returns v as a Number if it is one: a json.Number that holds a JSON
+// number, or a value of any integer or float type. A json.Number is a string
+// that nothing checks, so one holding other text, such as NaN, 0x10 or +1, is
+// no number of the input model, as a string that is not UTF-8 is no string of
+// it. Whether a JSON number fits a type, as 1e400 does not fit a float64, is
+// for the decoder of that type to say; and a float64 NaN or infinity, which is
+// a value of the type and no text, is a number here.
 func AsNumber(v any) (Number, bool) {
 	switch n := plain(v).(type) {
-	case json.Number, int64, uint64, float32, float64:
+	case json.Number:
+		if !isJSONNumber(string(n)) {
+			return Number{}, false
+		}
+		return Number{n}, true
+	case int64, uint64, float32, float64:
 		return Number{n}, true
 	case int:
 		return Number{int64(n)}, true
