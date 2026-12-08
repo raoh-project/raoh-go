@@ -62,6 +62,10 @@ func TestANumbersValueDoesNotDecideWhatDecodingItCosts(t *testing.T) {
 			t.Errorf("%s of %d digits: %d bytes", name, len(long), n)
 		}
 	}
+	// MultipleOf reads every digit, and takes time in their number, not in its square.
+	linearInTime(t, "multiple_of", len(long)/10, func(n int) {
+		raoh.DecodeJSON(long[:n], raoh.DecimalNumber().MultipleOf(raoh.MustDecimal("3")))
+	})
 	_, issues := decodeJSON(t, raoh.Int64(), string(long))
 	if len(issues) != 1 || issues[0].MessageKey() != raoh.KeyTypeMismatchNumericRange {
 		t.Errorf("a long integer is out of range: %v", issues)
@@ -83,14 +87,17 @@ func ratOf(s string) *big.Rat {
 }
 
 // Cmp and MultipleOf agree with exact rational arithmetic, on every pair of a
-// grid of decimals: of both signs and zero, a coefficient with trailing zeros
-// and one without, and scales either side of the other's, so that one value
-// is written at several scales and a multiple can be one at another scale.
+// grid of decimals chosen by the branches they take: both signs and zero;
+// scales either side of each other, so that a value is written at several
+// scales and a multiple can be one at another scale; coefficients with
+// trailing zeros (10) and with more digits than another of the same leading
+// digit (12 beside 1), which Cmp reads past the shorter; and 2^59+1, a
+// divisor past what the remainder of MultipleOf reads in a uint64.
 func TestDecimalArithmeticAgreesWithRationals(t *testing.T) {
 	var grid []string
-	for _, c := range []int{0, 1, -3, 10, 25} {
+	for _, c := range []string{"0", "1", "-3", "10", "12", "25", "576460752303423489"} {
 		for _, e := range []int{-3, -1, 0, 2} {
-			grid = append(grid, fmt.Sprintf("%de%d", c, e))
+			grid = append(grid, fmt.Sprintf("%se%d", c, e))
 		}
 	}
 	for _, a := range grid {

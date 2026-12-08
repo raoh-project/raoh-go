@@ -29,8 +29,9 @@ type StringDecoder struct {
 //
 // A string is a sequence of Unicode scalar values. A Go string holding bytes
 // that are not UTF-8 is none, and is type_mismatch as any other value that is
-// not a string. Text read by DecodeJSON is never such a string: encoding/json
-// puts U+FFFD in place of those bytes.
+// not a string. DecodeJSON never gives such a string: it refuses text holding
+// those bytes, or a \u escape that leaves half a surrogate pair, as
+// invalid_format.
 func String() StringDecoder {
 	return newString(scalar[string]{read: func(in any) (string, *Issue) {
 		s, ok := AsString(in)

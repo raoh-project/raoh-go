@@ -247,6 +247,22 @@ func TestUniqueByCallsTheKeyOncePerElement(t *testing.T) {
 	}
 }
 
+// ContainsAll looks the elements up in what the list holds: time in the list and the elements,
+// not in their product.
+func TestContainsAllTakesTimeInTheListAndTheElements(t *testing.T) {
+	linearInTime(t, "ContainsAll", 2000, func(n int) {
+		want := make([]int, n)
+		items := make([]any, n)
+		for i := range n {
+			want[i] = i
+			items[i] = n - 1 - i
+		}
+		if _, err := raoh.List(raoh.Int()).ContainsAll(want...).Decode(items); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestToSetKeepsANilElement(t *testing.T) {
 	v, issues := decodeJSON(t, raoh.ToSet(raoh.List(raoh.Nullable(raoh.Int()))), `[null, 1, null]`)
 	if len(issues) != 0 || len(v) != 2 {

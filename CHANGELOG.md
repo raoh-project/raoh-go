@@ -54,8 +54,8 @@ or run without end; past 100000 duplicates, the list keeps the first 99999 and e
 take each value they write as `WithMeta` does, and panic where it would.
 
 This breaks code that put a map with keys of another type in metadata, such as a `map[float64]T`,
-a `map[bool]T`, or a map keyed by a struct or by a type with a `MarshalText`: `WithMeta` panics on
-it now. Such a key reads as text only by a conversion of the program's, which an issue does not
+a `map[bool]T`, or a map keyed by a struct or by a type with methods, such as a `MarshalText`:
+`WithMeta` panics on it now. Such a key reads as text only by a conversion of the program's, which an issue does not
 run; and a float key may be NaN, which equals no key, itself included. Convert the keys to strings
 before putting the map in an issue.
 
@@ -70,7 +70,9 @@ with more entries than are left to write is written `{…}` without reading its 
 of a map are read as the map gives them, key and value together, and ordered by their keys, which
 are strings or integers and so all unequal: a NaN key no longer makes a message panic.
 
-`KindOf` tells an object by its keys without sorting them or making a `JSONObject`.
+`KindOf` tells an object by its keys without sorting them or making a `JSONObject`. The
+`JSONObject` that `AsObject` makes of a map holds the members of the map at that moment in a map
+of its own, so a member added to the map later is neither among its names nor among its members.
 
 ## 0.9.0
 

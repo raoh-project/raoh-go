@@ -50,8 +50,10 @@ type candidate struct {
 // message key. Returned from a function given to AndThen, it is moved to the
 // path the decoder is at.
 //
-// An issue holds only text: NewIssue, WithMessageKey, WithMessage and WithMeta
-// panic on a string that is not UTF-8.
+// An issue holds only text where it reads text: NewIssue, WithMessageKey,
+// WithMessage and WithMeta panic on a string that is not UTF-8. A struct or a
+// pointer in metadata is the caller's, and the text in it is not read, as
+// WithMeta says.
 func NewIssue(code string) Issue {
 	requireText(code, "an issue's code")
 	return Issue{code: code, messageKey: code}
@@ -66,8 +68,9 @@ func (i Issue) WithMessageKey(key string) Issue {
 // WithMeta returns i with one more entry of metadata.
 //
 // Metadata is a tree of values like JSON's: scalars, and slices, arrays, maps
-// and interfaces holding more of them, a map's keys being strings or integers,
-// which read as text with no conversion of the program's. The issue owns that
+// and interfaces holding more of them, a map's keys being strings or integers
+// of a type with no methods, which read as text with no conversion of the
+// program's. The issue owns that
 // tree: WithMeta copies
 // every slice, array and map in value, at any depth, so changing them
 // afterwards does not change the issue, and Meta hands out copies of its own.
@@ -75,8 +78,8 @@ func (i Issue) WithMessageKey(key string) Issue {
 // caller's, held as it was given: the issue copies a struct as Go assigns it,
 // does not copy what a pointer or a struct's fields refer to, and reads
 // nothing in either, the text in it included. WithMeta panics where value holds
-// a string or a map key that is not UTF-8 or a map with keys of another kind,
-// nests deeper than 1000 counted from value, as a slice or map that holds
+// a string or a map key that is not UTF-8 or a map with keys of another kind
+// or of a type with methods, nests deeper than 1000 counted from value, as a slice or map that holds
 // itself does without end, or holds more than 100000 values in all, counted
 // as the copy would hold them, so that one slice held in many places counts
 // in each. What it takes, Meta and Render give back.

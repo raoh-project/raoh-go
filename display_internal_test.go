@@ -28,7 +28,7 @@ func TestAMessageWritesAValueByWhatItHoldsAndCallsNoMethodOfTheProgram(t *testin
 		{[]color{"red", "blue"}, "[red, blue]"},
 		{point{1, 2}, "<raoh.point>"},
 		{&point{1, 2}, "<*raoh.point>"},
-		{map[color]point{"red": {}}, "{red=<raoh.point>}"},
+		{map[string]point{"red": {}}, "{red=<raoh.point>}"},
 		{map[uintptr]string{7: "x"}, "{7=x}"},
 		{func() {}, "<func()>"},
 		{MustDecimal("1.50"), "1.50"},

@@ -235,29 +235,22 @@ func mustIssues(t *testing.T, issues []raoh.Issue) raoh.Issues {
 	return *is
 }
 
-// Adding to the most recent list costs memory in what is added, and two lists made from one hold
-// what each was given. Ten times the additions cost at most 25 times the memory, as append grows
-// a small slice by doubling and a large one by a quarter, where copying the list on each would
-// cost a hundred.
+// Adding to the most recent list takes time in what is added, and two lists made from one hold
+// what each was given.
 func TestAddingIssuesIsLinearAndListsStayApart(t *testing.T) {
 	c, m := raoh.NewIssue("c"), raoh.Issues{}.Add(raoh.NewIssue("m"))
-	adding := func(n int) uint64 {
-		return allocated(func() {
-			var is raoh.Issues
-			for k := range n {
-				is = is.Add(c)
-				if k%2 == 0 {
-					is = is.Merge(m)
-				}
+	linearInTime(t, "additions", 5000, func(n int) {
+		var is raoh.Issues
+		for k := range n {
+			is = is.Add(c)
+			if k%2 == 0 {
+				is = is.Merge(m)
 			}
-			if is.Len() != n+(n+1)/2 {
-				t.Fatalf("%d issues for %d additions", is.Len(), n)
-			}
-		})
-	}
-	if few, many := adding(1000), adding(10_000); many > few*40 {
-		t.Errorf("1,000 additions allocate %d bytes, 10,000 allocate %d", few, many)
-	}
+		}
+		if is.Len() != n+(n+1)/2 {
+			t.Fatalf("%d issues for %d additions", is.Len(), n)
+		}
+	})
 	base := raoh.Issues{}.Add(raoh.NewIssue("a"))
 	left := base.Add(raoh.NewIssue("l"))
 	right := base.Add(raoh.NewIssue("r"))

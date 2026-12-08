@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"maps"
 	"math/big"
 	"reflect"
 	"slices"
@@ -31,9 +32,9 @@ import (
 //   - an array: a value of any type whose underlying type is []any
 //   - bytes: a value of any type whose underlying type is []byte, which only
 //     [Bytes] reads; DecodeJSON never gives one
-//   - an object: a value of any type whose underlying type is map[string]any,
-//     or a *JSONObject, which DecodeJSON gives to keep the members in the order
-//     written; [AsObject] reads either
+//   - an object: a value of any type whose underlying type is map[string]any
+//     and whose keys are all UTF-8, or a *JSONObject, which DecodeJSON gives
+//     to keep the members in the order written; [AsObject] reads either
 //
 // These include the values encoding/json gives when it decodes into an any,
 // with or without UseNumber, and DecodeJSON gives no others: it keeps each
@@ -51,9 +52,11 @@ type Kind int
 // The kinds of input. KindMissing, KindNull and the kinds of the input model
 // are those the Raoh Specification names; KindBytes is a []byte, which only
 // [Bytes] reads; KindUnknown is a value the input model has no place for.
-// Each decoder that reads a kind refuses what is not of it as type_mismatch,
-// naming it as [ActualOf] does; a decoder that reads no kind, such as one made
-// with NewDecoder, takes a value of KindUnknown as it takes any other.
+// A decoder of a scalar, a list or a dict refuses a value of another kind, null
+// as required and any other as type_mismatch with the actual [ActualOf] gives,
+// and a field of an Object read with a decoder does the same at its member. A
+// decoder that reads no kind, such as one made with NewDecoder or Fallback, or
+// an Object of optional fields only, may take a value of KindUnknown.
 const (
 	KindUnknown Kind = iota
 	KindMissing
@@ -132,7 +135,7 @@ func ActualOf(v any) string {
 			return "non-UTF-8 string"
 		}
 		if objectIn(v).malformed {
-			return "map with a non-UTF-8 key"
+			return mapWithNonUTF8Key
 		}
 	}
 	return k.String()
@@ -175,8 +178,9 @@ func AsBytes(v any) ([]byte, bool) {
 // differently, and none is turned into another: a float64 that is an integer
 // is read by an integer decoder where the text of it with a fraction is not,
 // and is read by DecimalNumber with the scale of its shortest decimal, so no
-// text stands for it. Exactly one of [Number.Text], [Number.Integer] and
-// [Number.Float] answers.
+// text stands for it. Of a Number [AsNumber] gives, exactly one of
+// [Number.Text], [Number.Integer] and [Number.Float] answers; of the zero
+// Number, none does.
 type Number struct {
 	// v is a json.Number, an int64, a uint64, a float32 or a float64.
 	v any
@@ -250,8 +254,14 @@ type JSONObject struct {
 // is, or a map[string]any with its members in the order of Go strings. A map
 // with a key that is not UTF-8 is no object of the input model, whose member
 // names are text, as a string that is not UTF-8 is no string of it.
+//
+// The JSONObject of a map holds the members the map had when AsObject read
+// it, in a map of its own: a member added to or removed from the map later is
+// not one of its members, so its names and its members always agree. The
+// values are the map's own, as AsArray gives the slice itself.
 func AsObject(v any) (*JSONObject, bool) {
 	s := objectIn(v)
+	s.members = maps.Clone(s.members)
 	return s.read(), s.isObject()
 }
 
@@ -301,6 +311,10 @@ func (s objectShape) read() *JSONObject {
 	return &JSONObject{names, s.members}
 }
 
+// mapWithNonUTF8Key is what ActualOf names a map[string]any with a key that is
+// not UTF-8.
+const mapWithNonUTF8Key = "map with a non-UTF-8 key"
+
 // readObject reads in where a decoder reads the members of an object: the
 // members where in is an object, none where it is no object, and, where in is
 // a map[string]any with a key that is not UTF-8, the type_mismatch at at that
@@ -312,7 +326,7 @@ func (s objectShape) read() *JSONObject {
 func readObject(in any, at Path) (*JSONObject, *Issue) {
 	s := objectIn(in)
 	if s.malformed {
-		i := unexpected("object", in).At(at)
+		i := mismatch("object", mapWithNonUTF8Key).At(at)
 		return nil, &i
 	}
 	return s.read(), nil
@@ -441,7 +455,13 @@ func unexpected(expected string, v any) Issue {
 	if isNull(v) {
 		return NewIssue(CodeRequired)
 	}
-	return NewIssue(CodeTypeMismatch).WithMeta("expected", expected).WithMeta("actual", ActualOf(v))
+	return mismatch(expected, ActualOf(v))
+}
+
+// mismatch is the type_mismatch of a value actual names where expected was
+// wanted, for a caller that knows already what the value is.
+func mismatch(expected, actual string) Issue {
+	return NewIssue(CodeTypeMismatch).WithMeta("expected", expected).WithMeta("actual", actual)
 }
 
 // DecodeJSON parses data as JSON and decodes it with d. Text that is not JSON

@@ -131,6 +131,17 @@ func TestTheKindIsWhatTheReadersAndTheDecodersRead(t *testing.T) {
 	}
 }
 
+// The JSONObject of a map holds the members the map had: its names and its
+// members agree whatever the map is given after.
+func TestAnObjectReadFromAMapKeepsItsMembers(t *testing.T) {
+	m := map[string]any{"id": 1}
+	o, _ := raoh.AsObject(m)
+	m["extra"] = 2
+	if _, ok := o.Get("extra"); ok || o.Len() != 1 {
+		t.Errorf("%d members, extra among them %v", o.Len(), ok)
+	}
+}
+
 // Telling an object reads its keys and makes nothing: the sorted names are
 // AsObject's to make.
 func TestTellingAnObjectMakesNothing(t *testing.T) {
@@ -178,6 +189,12 @@ func TestANumberIsReadInTheRepresentationItWasHandedOverIn(t *testing.T) {
 		case isFloat && (bits != c.bits || f != reflectFloat(c.v)):
 			t.Errorf("%v: Float = %v, %d", c.v, f, bits)
 		}
+	}
+	var zero raoh.Number
+	_, isText := zero.Text()
+	_, isInteger := zero.Integer()
+	if _, _, isFloat := zero.Float(); isText || isInteger || isFloat {
+		t.Errorf("the zero Number answers: %v %v %v", isText, isInteger, isFloat)
 	}
 }
 

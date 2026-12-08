@@ -1,6 +1,7 @@
 package raoh
 
 import (
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -24,7 +25,8 @@ func TestAnOwnCopyIsEqualAndSharesNothing(t *testing.T) {
 		}
 		var slow any
 		if v != nil {
-			slow = deepCopy(reflect.ValueOf(v), newMetaReading(0)).Interface()
+			left := metaValues
+			slow = deepCopy(reflect.ValueOf(v), metaReading{0, &left}).Interface()
 		}
 		if !reflect.DeepEqual(got, slow) {
 			t.Errorf("metaValue(%#v) is %#v, and the copy through reflect %#v", v, got, slow)
@@ -44,8 +46,38 @@ func TestDuplicatesAreHeldAsAListMetaTakes(t *testing.T) {
 	if !ok || len(list) != metaValues || list[len(list)-1] != "and 2 more" {
 		t.Fatalf("%T of %d, ending %v", h.value, len(list), list[len(list)-1])
 	}
-	if _, refusal := tryMetaCopy(h.value, newMetaReading(0)); refusal != nil {
+	if _, refusal := tryMetaCopy(h.value, 0, metaValues); refusal != nil {
 		t.Error(refusal.reason)
+	}
+}
+
+// A spend past what is left is refused and takes nothing, however large: two
+// of the largest int would wrap a budget that took first round to where it
+// began.
+func TestASpendPastWhatIsLeftTakesNothing(t *testing.T) {
+	left := metaValues
+	r := metaReading{0, &left}
+	for range 2 {
+		func() {
+			defer func() { _ = recover() }()
+			r.spend(math.MaxInt)
+		}()
+		if left != metaValues {
+			t.Fatalf("%d left", left)
+		}
+	}
+}
+
+// Whether a duplicate is held depends on it alone: an element refused before
+// it takes nothing from it, whichever of its entries it read before it was
+// refused. Run again, the map gives its entries in another order.
+func TestADuplicateIsHeldOrNamedByItselfAlone(t *testing.T) {
+	refused := map[string]any{"big": make([]int, 60_000), "\xff": nil}
+	items := []any{refused, make([]int, 40_000)}
+	for range 20 {
+		if list := heldAll(items).value.([]any); reflect.TypeOf(list[1]) != reflect.TypeOf(items[1]) {
+			t.Fatalf("the second element is %v", list[1])
+		}
 	}
 }
 

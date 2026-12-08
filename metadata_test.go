@@ -13,6 +13,11 @@ import (
 
 // shared is a list of depth levels, each holding the one below twice: depth
 // slices, which a copy would make 2^depth.
+// level is an integer that encoding/json writes as a key by its MarshalText.
+type level int
+
+func (l level) MarshalText() ([]byte, error) { return fmt.Appendf(nil, "level-%d", int(l)), nil }
+
 func shared(depth int) any {
 	var v any = "leaf"
 	for range depth {
@@ -23,13 +28,16 @@ func shared(depth int) any {
 
 // What a caller gives an issue or a message is refused where it is no
 // metadata: a map whose keys are neither strings nor integers, so that a
-// message orders a map's entries by keys that are all unequal, and a value
-// whose copy would hold more than 100000 values, however few it holds itself.
+// message orders a map's entries by keys that are all unequal; one whose keys
+// have a MarshalText, which encoding/json would call to write them; and a
+// value whose copy would hold more than 100000 values, however few it holds
+// itself.
 func TestWhatIsNoMetadataIsRefusedWhereItIsGiven(t *testing.T) {
 	for name, v := range map[string]any{
-		"a map keyed by floats":   map[float64]string{math.NaN(): "x"},
-		"a map keyed by booleans": map[bool]string{true: "yes"},
-		"a list sharing parts":    shared(30),
+		"a map keyed by floats":       map[float64]string{math.NaN(): "x"},
+		"a map keyed by booleans":     map[bool]string{true: "yes"},
+		"a map keyed by a text level": map[level]int{1: 1},
+		"a list sharing parts":        shared(30),
 	} {
 		if !panics(func() { raoh.NewIssue("custom").WithMeta("value", v) }) {
 			t.Errorf("WithMeta, %s: taken", name)

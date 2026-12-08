@@ -27,7 +27,7 @@ type Integer interface {
 // In JSON text a number is an integer when it is written without a fraction or
 // an exponent, so 1.0 is not one, as in Raoh for Java; -0 is read as 0. A Go
 // float given as input is an integer when it holds one, since encoding/json
-// gives every number as a float64.
+// gives a number as a float64 where it is not told to UseNumber.
 //
 // Issues name the type in expected as Raoh for Java names the type of the same
 // width: integer for 32 bits and long for 64.

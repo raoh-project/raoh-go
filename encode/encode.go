@@ -340,7 +340,8 @@ func Variant[S any](tag string, enc Encoder[S, map[string]any]) variant {
 
 // Discriminate returns the encoder of a value of an interface type T that
 // picks the variant by the value's dynamic type and writes its tag as the
-// member tagField, before the members the variant's encoder writes. It is the
+// member tagField, in place of any member of that name the variant's encoder
+// writes. It is the
 // counterpart of raoh.Discriminate. It panics when two variants name the same
 // type or tag, and the encoder panics on a value of a type no variant names.
 func Discriminate[T any](tagField string, variants ...variant) Encoder[T, map[string]any] {
