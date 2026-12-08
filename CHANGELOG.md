@@ -20,7 +20,9 @@ strings and objects refuse. A decoder now names them otherwise in `actual`:
 - a nil `map[string]any` and a nil `*JSONObject` are `unknown`, not `object`
 - a `map[string]any` with a key that is not UTF-8 is `map with a non-UTF-8 key`, not `object`: it
   is no object of the input model, whose member names are text, and a `Strict` used to report
-  such a key as an unknown field, its bytes in the issue
+  such a key as an unknown field, its bytes in the issue. `Strict` and `Object` refuse it as
+  `type_mismatch` where they read members; neither reads it as having none, as they read what is
+  no object, so it does not pass by an unknown field or a missing optional one
 
 An issue holds only text, and a Go string can hold any bytes, which `encoding/json` writes with
 U+FFFD in their place: an issue that held them was written as another. What a caller configures
@@ -28,19 +30,31 @@ that an issue may come to say is now refused with a panic where it is given, not
 first makes an issue of it: field names, known fields, enum names, the literal, variant tags and
 the tag field, allowed strings, prefix, suffix, substring and pattern, messages, the code and
 message of `Refine`, path segments, an issue's code, message key, message and metadata, and the
-templates of `WithOverrides`. `ParseProperties` gives an error for a text that is not UTF-8 and for
-a `\u` escape that leaves half a surrogate pair, which it wrote as U+FFFD. The duplicates of a
-`Unique` list hold `non-UTF-8 string` in place of an element holding a string that is not UTF-8,
-as `ActualOf` names such an input. Package `encode` refuses object keys, enum names, variant tags
-and the tag field that are not UTF-8.
+templates of `WithOverrides`, and the elements of `Contains` and `ContainsAll`, a named string or
+an array holding one included. `ParseProperties` gives an error for a text that is not UTF-8 and
+for a `\u` escape that leaves half a surrogate pair, which it wrote as U+FFFD. Package `encode`
+refuses object keys, enum names, variant tags and the tag field that are not UTF-8. This covers the
+text Raoh reads: a struct or a pointer in metadata, such as a `time.Time`, is the caller's and is
+not read, and `encoding/json` writes it as its type says.
+
+What an issue's metadata may hold is decided in one place, for a value a caller gives and for one
+a decoder found in the input alike. A value is refused if it holds a string or map key that is not
+UTF-8, holds itself, or nests deeper than 1000, counted from the value under its key: what
+`WithMeta` takes, `Meta` and `Render` give back, where `Meta` used to count the map of all the
+metadata as a level and panic on a value `WithMeta` took. A value a caller gives is refused with a
+panic; one a decoder found is named in words in its place, and the issue is made all the same: the
+duplicates of a `Unique` or `UniqueBy` list hold `non-UTF-8 string`, `value that holds itself` or
+`value nested deeper than 1000` in place of such an element, where the last two used to panic.
 
 A message writes a metadata value by what it holds and calls none of its methods. It used to call
 the `String` method of a type of the program's, which could panic or say anything; now a named
 string is written as its text, and a struct or a pointer of the program's as its type's name,
 `<main.Point>`. This package's values and a `time.Time` are written as before. A slice or map
-that holds itself used to recurse until the stack ran out, which no `recover` reaches: a message
-writes it as `<cycle>`, and `WithMeta` refuses it with a panic, as it does a tree deeper than 1000.
-A message goes 16 deep and writes at most 1000 values, and writes `…` past either.
+that holds itself used to recurse until the stack ran out, which no `recover` reaches; no issue
+holds one now. A message goes 16 deep and writes at most 1000 values, and writes `…` past either.
+A map with more entries than are left to write is written `{…}` without reading its keys. The
+entries of a map are ordered by their keys' values, not by how the keys are written, so two keys
+written alike, such as two structs, keep their own values.
 
 ## 0.9.0
 

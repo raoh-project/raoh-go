@@ -91,11 +91,13 @@ func (l ListDecoder[T]) Size(n int) ListDecoder[T] {
 
 // Contains requires the list to hold element, compared with ==:
 // missing_element with expected. It panics, when the decoder is built, if T
-// holds an interface anywhere, as Unique does, or if element is nil, as Raoh
-// for Java refuses a null element.
+// holds an interface anywhere, as Unique does, if element is nil, as Raoh
+// for Java refuses a null element, or if element is no value an issue's
+// metadata holds, as [Issue.WithMeta] says.
 func (l ListDecoder[T]) Contains(element T) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "Contains")
 	requireNotNil(element, "Contains")
+	metaValueAs(element, "the element Contains requires")
 	return l.require(func(v []T) bool { return slices.ContainsFunc(v, func(e T) bool { return equal(e, element) }) },
 		func([]T) Issue { return NewIssue(CodeMissingElement).WithMeta("expected", element) })
 }
@@ -103,8 +105,8 @@ func (l ListDecoder[T]) Contains(element T) ListDecoder[T] {
 // ContainsAll requires the list to hold every one of elements, compared with
 // ==: missing_elements with expected, all of elements, and missing, those the
 // list lacks, in the order given. It panics, when the decoder is built, if
-// elements is empty, if one is nil, or if T holds an interface anywhere, as
-// Contains does.
+// elements is empty, if one is nil or no value an issue's metadata holds, or
+// if T holds an interface anywhere, as Contains does.
 func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "ContainsAll")
 	if len(elements) == 0 {
@@ -114,6 +116,8 @@ func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 		requireNotNil(e, "ContainsAll")
 	}
 	required := slices.Clone(elements)
+	// The list of them is what expected holds, a level above each.
+	metaValueAs(required, "the elements ContainsAll requires")
 	return l.check(func(v []T) *Issue {
 		held := make(map[any]struct{}, len(v))
 		for _, e := range v {
@@ -199,20 +203,6 @@ func (l ListDecoder[T]) unique(key func(T) any) ListDecoder[T] {
 		i := NewIssue(CodeDuplicateElement).WithMeta("duplicates", describedAll(repeated))
 		return &i
 	})
-}
-
-// describedAll is items as metadata holds them: items itself, or, where one
-// of them holds a string that is not UTF-8, the list of what [described] makes
-// of each.
-func describedAll[T any](items []T) any {
-	if textOnly(reflect.ValueOf(items), nil) {
-		return items
-	}
-	out := make([]any, len(items))
-	for n, item := range items {
-		out[n] = described(item)
-	}
-	return out
 }
 
 func duplicates[T any](items []T, key func(T) any) []T {

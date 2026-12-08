@@ -2,9 +2,7 @@ package raoh
 
 import (
 	"errors"
-	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,10 +70,12 @@ func (i Issue) WithMessageKey(key string) Issue {
 // every slice, array and map in value, at any depth, so changing them
 // afterwards does not change the issue, and Meta hands out copies of its own.
 // A struct or a pointer in the tree, such as a time.Time, is a value of the
-// caller's, held as it was given: the issue copies a struct as Go assigns it
-// and does not copy what a pointer or a struct's fields refer to. A slice or
-// map that holds itself, which no copy can, panics, as does a tree deeper than
-// 1000.
+// caller's, held as it was given: the issue copies a struct as Go assigns it,
+// does not copy what a pointer or a struct's fields refer to, and reads
+// nothing in either, the text in it included. WithMeta panics where value holds
+// a string or a map key that is not UTF-8, holds a slice or map that holds
+// itself, which no copy can, or nests deeper than 1000, counted from value.
+// What it takes, Meta and Render give back.
 //
 // A message writes each value by what it holds and calls none of its
 // methods: a value of the program's type whose kind holds nothing a message
@@ -85,17 +85,31 @@ func (i Issue) WithMeta(key string, value any) Issue {
 	if m == nil {
 		m = map[string]any{}
 	}
-	m[requireText(key, "a metadata key")] = ownCopy(value)
+	m[requireText(key, "a metadata key")] = metaValue(value)
 	i.meta = m
 	return i
 }
 
-// withMetaMap returns i with a copy of meta as its metadata, in place of what
-// it had. It copies once, where a WithMeta per entry would copy the whole map
-// each time.
+// withMetaMap returns i with meta as its metadata, in place of what it had,
+// each value taken as WithMeta takes it. It copies the map once, where a
+// WithMeta per entry would copy the whole map each time.
 func (i Issue) withMetaMap(meta map[string]any) Issue {
-	i.meta = ownCopy(meta).(map[string]any)
+	i.meta = heldMeta(meta)
 	return i
+}
+
+// heldMeta is a copy of meta as an issue holds it: each key text, and each value
+// as WithMeta takes it, its depth counted from the value. What an issue holds
+// it copies again as it is, since it took each value once already.
+func heldMeta(meta map[string]any) map[string]any {
+	if meta == nil {
+		return nil
+	}
+	out := make(map[string]any, len(meta))
+	for k, v := range meta {
+		out[requireText(k, "a metadata key")] = metaValue(v)
+	}
+	return out
 }
 
 // WithMessage returns i with message as its sentence in every language, in
@@ -147,9 +161,9 @@ func (i Issue) Meta() map[string]any { return i.metaIn(English) }
 
 // metaIn is Meta with the candidates of a one_of_failed written by r.
 func (i Issue) metaIn(r Resolver) map[string]any {
-	m := map[string]any{}
-	if i.meta != nil {
-		m = ownCopy(i.meta).(map[string]any)
+	m := heldMeta(i.meta)
+	if m == nil {
+		m = map[string]any{}
 	}
 	if i.candidates != nil {
 		written := make([]any, len(*i.candidates))
@@ -163,197 +177,6 @@ func (i Issue) metaIn(r Resolver) map[string]any {
 		m["candidates"] = written
 	}
 	return m
-}
-
-// ownCopy is v with every slice, array and map of its tree copied, at every
-// depth, so that what an issue holds is its own and what it hands out is the
-// caller's. A struct or a pointer is given as it is (see Issue.WithMeta). The
-// copy is equal to v, a nil slice or map staying nil, whichever way it is
-// made: a test holds the paths without reflect to what deepCopy gives.
-//
-// A slice or map that holds itself has no finite copy, and is refused with a
-// panic, as is a tree deeper than metaDepth: copying either would run until
-// the stack, which no recover reaches, ran out. So is a string, or a map key,
-// that is not UTF-8, which no issue can say.
-func ownCopy(v any) any {
-	return copyHeld(v, nil)
-}
-
-// metaDepth is how deep metadata may nest.
-const metaDepth = 1000
-
-func copyHeld(v any, holders []holder) any {
-	switch x := v.(type) {
-	case string:
-		// v as it was given, so that the string is not boxed again.
-		metaText(x)
-		return v
-	case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64,
-		float32, float64, Decimal, temporalValue:
-		// Nothing in these can be changed through the issue.
-		return v
-	case map[string]any:
-		// The two kinds of container metadata most often holds, copied without
-		// reflect. Each answers as deepCopy does, nil kept nil.
-		if x == nil {
-			return x
-		}
-		inner := entered(reflect.ValueOf(x), holders)
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[metaText(k)] = copyHeld(e, inner)
-		}
-		return out
-	case []any:
-		if x == nil {
-			return x
-		}
-		inner := entered(reflect.ValueOf(x), holders)
-		out := make([]any, len(x))
-		for n, e := range x {
-			out[n] = copyHeld(e, inner)
-		}
-		return out
-	}
-	return deepCopy(reflect.ValueOf(v), holders).Interface()
-}
-
-func deepCopy(v reflect.Value, holders []holder) reflect.Value {
-	switch v.Kind() {
-	case reflect.Slice:
-		if v.IsNil() {
-			return v
-		}
-		inner := entered(v, holders)
-		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		for i := range v.Len() {
-			out.Index(i).Set(deepCopy(v.Index(i), inner))
-		}
-		return out
-	case reflect.Array:
-		out := reflect.New(v.Type()).Elem()
-		for i := range v.Len() {
-			out.Index(i).Set(deepCopy(v.Index(i), holders))
-		}
-		return out
-	case reflect.Map:
-		if v.IsNil() {
-			return v
-		}
-		inner := entered(v, holders)
-		out := reflect.MakeMapWithSize(v.Type(), v.Len())
-		for it := v.MapRange(); it.Next(); {
-			out.SetMapIndex(deepCopy(it.Key(), inner), deepCopy(it.Value(), inner))
-		}
-		return out
-	case reflect.String:
-		metaText(v.String())
-		return v
-	case reflect.Interface:
-		if v.IsNil() {
-			return v
-		}
-		out := reflect.New(v.Type()).Elem()
-		out.Set(deepCopy(v.Elem(), holders))
-		return out
-	default:
-		return v
-	}
-}
-
-// metaText is s, which metadata holds, refused with a panic where it is not
-// UTF-8.
-func metaText(s string) string {
-	if !isText(s) {
-		panic(fmt.Sprintf("raoh: metadata holds a string that is not UTF-8: %q", s))
-	}
-	return s
-}
-
-// described is v, a value a decoder gave, as metadata holds it: v itself, or,
-// where a string v holds is not UTF-8, which no issue can say, the words
-// "non-UTF-8 string" in its place, as ActualOf names such an input. A string
-// held in a struct or behind a pointer is the caller's, held as it was given,
-// and not read.
-func described(v any) any {
-	if textOnly(reflect.ValueOf(v), nil) {
-		return v
-	}
-	return nonUTF8String
-}
-
-// nonUTF8String is what names a value holding a string that is not UTF-8.
-const nonUTF8String = "non-UTF-8 string"
-
-// textOnly is whether every string v holds where deepCopy reads it is UTF-8.
-// A slice or map met again inside itself is left to deepCopy, which refuses it.
-func textOnly(v reflect.Value, holders []holder) bool {
-	switch v.Kind() {
-	case reflect.String:
-		return isText(v.String())
-	case reflect.Interface:
-		return v.IsNil() || textOnly(v.Elem(), holders)
-	case reflect.Array:
-		for i := range v.Len() {
-			if !textOnly(v.Index(i), holders) {
-				return false
-			}
-		}
-	case reflect.Slice, reflect.Map:
-		if v.IsNil() || v.Len() == 0 {
-			return true
-		}
-		at := holderOf(v)
-		if slices.Contains(holders, at) || len(holders) >= metaDepth {
-			return true
-		}
-		inner := append(holders[:len(holders):len(holders)], at)
-		if v.Kind() == reflect.Slice {
-			for i := range v.Len() {
-				if !textOnly(v.Index(i), inner) {
-					return false
-				}
-			}
-			return true
-		}
-		for it := v.MapRange(); it.Next(); {
-			if !textOnly(it.Key(), inner) || !textOnly(it.Value(), inner) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// holder is a slice or a map that values are held in: where it starts, and
-// how many it holds, since a shorter slice of the same array is another.
-type holder struct {
-	at  uintptr
-	len int
-}
-
-// holderOf is v as a holder.
-func holderOf(v reflect.Value) holder {
-	return holder{v.Pointer(), v.Len()}
-}
-
-// entered is holders with the slice or map v, which ownCopy is copying the
-// values of, beside the ones it is copying them inside. It panics where v is
-// one of those, or they are metaDepth already. An empty slice holds nothing to
-// be inside, and shares its address with other empty slices, so it is not
-// one.
-func entered(v reflect.Value, holders []holder) []holder {
-	if v.Len() == 0 {
-		return holders
-	}
-	at := holderOf(v)
-	if slices.Contains(holders, at) {
-		panic("raoh: metadata holds itself, and no copy of it is finite")
-	}
-	if len(holders) >= metaDepth {
-		panic("raoh: metadata nests deeper than " + strconv.Itoa(metaDepth))
-	}
-	return append(holders[:len(holders):len(holders)], at)
 }
 
 // CustomMessage returns the message given with [Issue.WithMessage], if there

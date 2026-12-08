@@ -39,19 +39,13 @@ func TestAMessageWritesAValueByWhatItHoldsAndCallsNoMethodOfTheProgram(t *testin
 	}
 }
 
-// A slice or map held in itself is <cycle> in a message, and has no copy an
-// issue can hold. A shorter slice of the same array is another value.
-func TestAValueHeldInItselfIsWrittenAsACycleAndRefusedAsMetadata(t *testing.T) {
+// A slice or map held in itself has no copy an issue can hold, so no message
+// meets one. A shorter slice of the same array is another value.
+func TestAValueHeldInItselfIsRefusedAsMetadata(t *testing.T) {
 	m := map[string]any{}
 	m["self"] = m
 	s := []any{nil}
 	s[0] = s
-	if got := display(m); got != "{self=<cycle>}" {
-		t.Errorf("display(m) = %q", got)
-	}
-	if got := display(s); got != "[<cycle>]" {
-		t.Errorf("display(s) = %q", got)
-	}
 	for _, v := range []any{m, s, []any{m}} {
 		func() {
 			defer func() {
@@ -86,5 +80,37 @@ func TestAMessageSaysWhereItStopped(t *testing.T) {
 	}
 	if got := display(many); !strings.HasSuffix(got, ", 998, …]") {
 		t.Errorf("display(many) ends %q", got[len(got)-20:])
+	}
+
+	// A map with more entries than are left to write is not read; one with
+	// fewer is written in the order of its keys, as far as is left.
+	wide := make(map[int]int, 2000)
+	for i := range 2000 {
+		wide[i] = i
+	}
+	if got := display(wide); got != "{…}" {
+		t.Errorf("display(wide) = %.40q", got)
+	}
+	// Writing each key would allocate a string apiece.
+	if n := testing.AllocsPerRun(10, func() { display(wide) }); n > 10 {
+		t.Errorf("display(wide) allocates %v times", n)
+	}
+	half := make(map[int]int, 600)
+	for i := range 600 {
+		half[i] = i
+	}
+	if got := display(half); !strings.HasPrefix(got, "{0=0, 1=1, 2=2") || !strings.HasSuffix(got, "498=498, 499=499, …}") {
+		t.Errorf("display(half) = %.40q … %q", got, got[len(got)-30:])
+	}
+}
+
+// Two keys written alike are two entries, each with its own value, in an order
+// that does not depend on the map's.
+func TestKeysWrittenAlikeKeepTheirValues(t *testing.T) {
+	m := map[point]string{{1, 0}: "first", {2, 0}: "second"}
+	for range 20 {
+		if got := display(m); got != "{<raoh.point>=first, <raoh.point>=second}" {
+			t.Fatalf("display(m) = %q", got)
+		}
 	}
 }

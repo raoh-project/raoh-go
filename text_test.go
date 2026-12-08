@@ -18,6 +18,12 @@ import (
 
 const notText = "a\xffb"
 
+type label string
+
+func asLabel(s string) label { return label(s) }
+
+func asPair(s string) [2]label { return [2]label{label(s), label(s)} }
+
 func TestWhatACallerConfiguresIsRefusedWhereItIsGivenUnlessItIsText(t *testing.T) {
 	d := raoh.Int()
 	for what, make := range map[string]func(){
@@ -33,6 +39,9 @@ func TestWhatACallerConfiguresIsRefusedWhereItIsGivenUnlessItIsText(t *testing.T
 		"the suffix":         func() { raoh.String().EndsWith(notText) },
 		"the substring":      func() { raoh.String().Contains(notText) },
 		"the pattern":        func() { raoh.String().Pattern(notText) },
+		"a required element": func() { raoh.List(raoh.String()).Contains(notText) },
+		"a named element":    func() { raoh.List(raoh.String().Map(asLabel)).ContainsAll("a", notText) },
+		"an element's text":  func() { raoh.List(raoh.String().Map(asPair)).ContainsAll([2]label{"a", notText}) },
 		"a message":          func() { raoh.String().NonBlank().Message(notText) },
 		"a choice message":   func() { raoh.Literal("a").Message(notText) },
 		"a refine code":      func() { d.Refine(func(int) bool { return true }, notText, "m") },
@@ -64,7 +73,6 @@ func TestWhatACallerConfiguresIsRefusedWhereItIsGivenUnlessItIsText(t *testing.T
 }
 
 func TestAnIssueAboutWhatIsNoTextIsWrittenAsText(t *testing.T) {
-	type label string
 	_, mapKey := raoh.Strict(raoh.Int(), "a").Decode(map[string]any{"a": 1, notText: 2})
 	_, duplicates := raoh.List(raoh.Int().Map(func(int) label { return label(notText) })).Unique().Decode([]any{1, 2})
 	for name, c := range map[string]struct {

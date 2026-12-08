@@ -50,8 +50,10 @@ type Kind int
 
 // The kinds of input. KindMissing, KindNull and the kinds of the input model
 // are those the Raoh Specification names; KindBytes is a []byte, which only
-// [Bytes] reads; KindUnknown is a value the input model has no place for,
-// which every decoder refuses as type_mismatch, naming it as [ActualOf] does.
+// [Bytes] reads; KindUnknown is a value the input model has no place for.
+// Each decoder that reads a kind refuses what is not of it as type_mismatch,
+// naming it as [ActualOf] does; a decoder that reads no kind, such as one made
+// with NewDecoder, takes a value of KindUnknown as it takes any other.
 const (
 	KindUnknown Kind = iota
 	KindMissing
@@ -268,6 +270,25 @@ func AsObject(v any) (*JSONObject, bool) {
 		return &JSONObject{names, o}, true
 	}
 	return nil, false
+}
+
+// readObject reads in where a decoder reads the members of an object: the
+// members where in is an object, none where it is no object, and, where in is
+// a map[string]any with a key that is not UTF-8, the type_mismatch at at that
+// refuses it. Such a map is shaped as an object but is none of the input model,
+// and a decoder that reads what is no object as having no members, as Strict
+// and an Object of optional fields do, would read it so and pass over the
+// members it has: so every decoder that reads members refuses it where it reads
+// them, as one that reads an object refuses what is none.
+func readObject(in any, at Path) (*JSONObject, *Issue) {
+	if m, ok := AsObject(in); ok {
+		return m, nil
+	}
+	if x, ok := plain(in).(map[string]any); ok && x != nil {
+		i := unexpected("object", in).At(at)
+		return nil, &i
+	}
+	return nil, nil
 }
 
 // Len returns the number of members.

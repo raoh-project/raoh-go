@@ -18,19 +18,19 @@ func TestAnOwnCopyIsEqualAndSharesNothing(t *testing.T) {
 		map[string]any{"a": []any(nil), "b": map[string]any(nil), "c": []any{map[string]any{}}},
 		[2][]int{nil, {1}}, [][2]any{{[]any(nil), map[string]any{}}},
 	} {
-		got := ownCopy(v)
+		got := metaValue(v)
 		if !reflect.DeepEqual(got, v) {
-			t.Errorf("ownCopy(%#v) is %#v", v, got)
+			t.Errorf("metaValue(%#v) is %#v", v, got)
 		}
 		var slow any
 		if v != nil {
-			slow = deepCopy(reflect.ValueOf(v), nil).Interface()
+			slow = deepCopy(reflect.ValueOf(v), metaReading{}).Interface()
 		}
 		if !reflect.DeepEqual(got, slow) {
-			t.Errorf("ownCopy(%#v) is %#v, and the copy through reflect %#v", v, got, slow)
+			t.Errorf("metaValue(%#v) is %#v, and the copy through reflect %#v", v, got, slow)
 		}
 		if p, ok := shared(reflect.ValueOf(got), reflect.ValueOf(v)); ok {
-			t.Errorf("ownCopy(%#v) shares %s", v, p)
+			t.Errorf("metaValue(%#v) shares %s", v, p)
 		}
 	}
 }
