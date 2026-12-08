@@ -144,6 +144,13 @@ integer of more digits than any Go integer holds is out of range without being r
 `raoh.Decimal` keeps its digits and compares them without building a power of ten from its scale,
 so `1e-1000000000` costs no more than its dozen bytes.
 
+A Go value handed to a decoder directly is read as a tree of input values, not as a graph of Go
+objects: a slice or map held at several places is decoded at each place on its own, since each has
+its own path and may have its own issues. What decoding costs is in proportion to that tree, not to
+how many Go objects stand for it, and sharing can make the tree exponentially larger: a slice
+holding the one below it twice, thirty deep, is thirty slices and a billion values. The caller
+bounds the size of what it hands over.
+
 ### `error`, `Issues` and failures of the program
 
 `Decode` returns an `error`. When the error holds an `*Issues`, the whole error means the input

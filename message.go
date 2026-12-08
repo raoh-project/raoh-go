@@ -155,7 +155,7 @@ func (m *Messages) Resolve(i Issue) string {
 	for l := m; l != nil; l = l.parent {
 		for _, key := range []string{i.messageKey, i.code} {
 			if t, ok := l.templates[key]; ok {
-				if s, ok := InterpolateFully(t, i.meta); ok {
+				if s, ok := interpolate(t, i.heldMeta, true); ok {
 					return s
 				}
 			}
@@ -170,19 +170,34 @@ func (m *Messages) Resolve(i Issue) string {
 // underscore and goes on with ASCII letters, digits, underscores, dots and
 // hyphens. A placeholder whose entry is missing is kept as written, and so
 // is a brace that does not open a placeholder name. The template is read once:
-// a value that holds "{other}" is not filled in turn.
+// a value that holds "{other}" is not filled in turn. A value it writes is
+// taken as [Issue.WithMeta] takes it, and it panics where WithMeta would.
 func Interpolate(template string, meta map[string]any) string {
-	s, _ := interpolate(template, meta, false)
+	s, _ := interpolate(template, given(meta), false)
 	return s
 }
 
 // InterpolateFully is [Interpolate] that gives up when an entry is missing: it
 // returns "" and false then.
 func InterpolateFully(template string, meta map[string]any) (string, bool) {
-	return interpolate(template, meta, true)
+	return interpolate(template, given(meta), true)
 }
 
-func interpolate(template string, meta map[string]any, strict bool) (string, bool) {
+// given is meta, which a caller gave, read as an issue's metadata: each value
+// taken as WithMeta takes it when it is read.
+func given(meta map[string]any) func(string) (held, bool) {
+	return func(name string) (held, bool) {
+		v, ok := meta[name]
+		if !ok {
+			return held{}, false
+		}
+		return metaValueAs(v, "the value of {"+name+"}"), true
+	}
+}
+
+// interpolate fills template with the values value gives by name, which are
+// metadata as an issue holds it.
+func interpolate(template string, value func(string) (held, bool), strict bool) (string, bool) {
 	var out strings.Builder
 	rest := template
 	for {
@@ -194,7 +209,7 @@ func interpolate(template string, meta map[string]any, strict bool) (string, boo
 		after := rest[open+1:]
 		end := strings.IndexByte(after, '}')
 		if end >= 0 && isPlaceholderName(after[:end]) {
-			v, ok := meta[after[:end]]
+			v, ok := value(after[:end])
 			switch {
 			case ok:
 				out.WriteString(display(v))
@@ -254,9 +269,9 @@ const (
 // written in the order of their keys, which every key is read to find. An
 // entry is read as the map gives it, key and value together, never looked up
 // again by its key.
-func display(v any) string {
+func display(h held) string {
 	f := messageForm{left: messageFormValues}
-	return f.write(v)
+	return f.write(h.value)
 }
 
 type messageForm struct {
@@ -304,7 +319,7 @@ func (f *messageForm) write(v any) string {
 		return rv.String()
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return strconv.FormatInt(rv.Int(), 10)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return strconv.FormatUint(rv.Uint(), 10)
 	case reflect.Float32:
 		return floatToString(float32(rv.Float()))

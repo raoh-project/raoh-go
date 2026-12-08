@@ -3,7 +3,9 @@ package raoh_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/raoh-project/raoh-go"
@@ -19,20 +21,35 @@ func shared(depth int) any {
 	return v
 }
 
-// What a caller gives an issue is refused where it is no metadata: a map whose
-// keys are neither strings nor integers, so that a message orders a map's
-// entries by keys that are all unequal, and a value whose copy would hold more
-// than 100000 values, however few it holds itself.
+// What a caller gives an issue or a message is refused where it is no
+// metadata: a map whose keys are neither strings nor integers, so that a
+// message orders a map's entries by keys that are all unequal, and a value
+// whose copy would hold more than 100000 values, however few it holds itself.
 func TestWhatIsNoMetadataIsRefusedWhereItIsGiven(t *testing.T) {
 	for name, v := range map[string]any{
-		"a map keyed by floats": map[float64]string{math.NaN(): "x"},
-		"a list sharing parts":  shared(30),
+		"a map keyed by floats":   map[float64]string{math.NaN(): "x"},
+		"a map keyed by booleans": map[bool]string{true: "yes"},
+		"a list sharing parts":    shared(30),
 	} {
 		if !panics(func() { raoh.NewIssue("custom").WithMeta("value", v) }) {
-			t.Errorf("%s: taken", name)
+			t.Errorf("WithMeta, %s: taken", name)
+		}
+		if got := recovered(func() { raoh.Interpolate("{value}", map[string]any{"value": v}) }); !strings.HasPrefix(got, "raoh: the value of {value} ") {
+			t.Errorf("Interpolate, %s: %q", name, got)
 		}
 	}
 	raoh.NewIssue("custom").WithMeta("value", map[label]uint8{"a": 1})
+}
+
+// recovered is what f panics with, written, or "" where it does not panic.
+func recovered(f func()) (got string) {
+	defer func() {
+		if r := recover(); r != nil {
+			got = fmt.Sprint(r)
+		}
+	}()
+	f()
+	return ""
 }
 
 // nested is v held in depth slices, one inside the other.

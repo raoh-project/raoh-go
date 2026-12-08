@@ -9,9 +9,11 @@ import (
 // What an issue's metadata holds, decided in one place.
 //
 // Metadata is a tree of values like JSON's: scalars, and slices, arrays, maps
-// and interfaces holding more of them, a map's keys being strings or integers,
-// as JSON's member names are text and encoding/json writes an integer key as
-// one. An issue holds a copy of its own of every slice, array, map and
+// and interfaces holding more of them, a map's keys being strings or integers:
+// keys that read as text with no conversion of the program's, as a member name
+// of JSON is text, and that order by their values, each unequal to every
+// other. A key of another type, one with a MarshalText included, could be
+// read as text only by running the program's code. An issue holds a copy of its own of every slice, array, map and
 // interface in it, at any depth, and refuses a tree that holds a string or a
 // map key that is not UTF-8, a map whose keys are of another kind, that nests
 // deeper than metaDepth, a value that holds itself included, or that holds
@@ -95,29 +97,34 @@ func metaValueAs(v any, what string) held {
 }
 
 // heldAll is items, values a decoder found, as an issue holds the list of them
-// under a key: the copy of items where metaCopy takes it, and otherwise a list
-// with the copy of each element it takes and the words for why in place of
-// each it does not, or the words for why where metaCopy refuses that list too.
-// The elements share one reading's values, so that what they cost in all is
-// bounded as one value's is.
+// under a key: always a list. It is the copy of items where metaCopy takes it.
+// Otherwise it is read as one reading of a list would read it, so that what it
+// holds is what metaCopy takes: the list's own entries spent first, then each
+// element in turn from what is left, the copy of each it takes and the words
+// for why in place of each it does not. A list longer than metaValues keeps
+// the first metaValues-1 and says how many more there were in the last.
 func heldAll[T any](items []T) held {
 	if copied, refusal := tryMetaCopy(items, newMetaReading(0)); refusal == nil {
 		return held{copied}
 	}
-	out := make([]any, len(items))
+	shown, more := items, 0
+	if len(items) > metaValues {
+		shown, more = items[:metaValues-1], len(items)-(metaValues-1)
+	}
+	out := make([]any, 0, len(shown)+min(more, 1))
 	each := newMetaReading(1)
-	for n, item := range items {
+	*each.left -= cap(out)
+	for _, item := range shown {
 		copied, refusal := tryMetaCopy(item, each)
 		if refusal != nil {
 			copied = refusal.name
 		}
-		out[n] = copied
+		out = append(out, copied)
 	}
-	copied, refusal := tryMetaCopy(out, newMetaReading(0))
-	if refusal != nil {
-		return held{refusal.name}
+	if more > 0 {
+		out = append(out, "and "+strconv.Itoa(more)+" more")
 	}
-	return held{copied}
+	return held{out}
 }
 
 // tryMetaCopy is metaCopy(v, r), or why it refuses v.

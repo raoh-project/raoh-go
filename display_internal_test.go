@@ -29,11 +29,12 @@ func TestAMessageWritesAValueByWhatItHoldsAndCallsNoMethodOfTheProgram(t *testin
 		{point{1, 2}, "<raoh.point>"},
 		{&point{1, 2}, "<*raoh.point>"},
 		{map[color]point{"red": {}}, "{red=<raoh.point>}"},
+		{map[uintptr]string{7: "x"}, "{7=x}"},
 		{func() {}, "<func()>"},
 		{MustDecimal("1.50"), "1.50"},
 		{when, when.String()},
 	} {
-		if got := display(c.value); got != c.want {
+		if got := display(metaValue(c.value)); got != c.want {
 			t.Errorf("display(%#v) = %q, want %q", c.value, got, c.want)
 		}
 	}
@@ -64,7 +65,7 @@ func TestAValueHeldInItselfIsRefusedAsMetadata(t *testing.T) {
 
 	view := []any{"x", nil}
 	view[1] = view[:1]
-	if got := display(NewIssue("custom").WithMeta("value", view).Meta()["value"]); got != "[x, [x]]" {
+	if got := display(metaValue(NewIssue("custom").WithMeta("value", view).Meta()["value"])); got != "[x, [x]]" {
 		t.Errorf("the copy of a slice holding a shorter slice of itself is written %q", got)
 	}
 }
@@ -76,14 +77,14 @@ func TestAMessageSaysWhereItStopped(t *testing.T) {
 	for range 20 {
 		deep = []any{deep}
 	}
-	if got, want := display(deep), strings.Repeat("[", 16)+"…"+strings.Repeat("]", 16); got != want {
+	if got, want := display(metaValue(deep)), strings.Repeat("[", 16)+"…"+strings.Repeat("]", 16); got != want {
 		t.Errorf("display(deep) = %q, want %q", got, want)
 	}
 	many := make([]int, 2000)
 	for i := range many {
 		many[i] = i
 	}
-	if got := display(many); !strings.HasSuffix(got, ", 998, …]") {
+	if got := display(metaValue(many)); !strings.HasSuffix(got, ", 998, …]") {
 		t.Errorf("display(many) ends %q", got[len(got)-20:])
 	}
 
@@ -93,11 +94,12 @@ func TestAMessageSaysWhereItStopped(t *testing.T) {
 	for i := range 2000 {
 		wide[i] = i
 	}
-	if got := display(wide); got != "{…}" {
+	heldWide := metaValue(wide)
+	if got := display(heldWide); got != "{…}" {
 		t.Errorf("display(wide) = %.40q", got)
 	}
 	// Writing each key would allocate a string apiece.
-	if n := testing.AllocsPerRun(10, func() { display(wide) }); n > 10 {
+	if n := testing.AllocsPerRun(10, func() { display(heldWide) }); n > 10 {
 		t.Errorf("display(wide) allocates %v times", n)
 	}
 	half := make(map[int]int, 600)
@@ -105,7 +107,7 @@ func TestAMessageSaysWhereItStopped(t *testing.T) {
 		half[i] = i
 	}
 	// The map, then 499 keys and their values: 999, and one left for no entry.
-	if got := display(half); !strings.HasPrefix(got, "{0=0, 1=1, 2=2") || !strings.HasSuffix(got, "497=497, 498=498, …}") {
+	if got := display(metaValue(half)); !strings.HasPrefix(got, "{0=0, 1=1, 2=2") || !strings.HasSuffix(got, "497=497, 498=498, …}") {
 		t.Errorf("display(half) = %.40q … %q", got, got[len(got)-30:])
 	}
 }

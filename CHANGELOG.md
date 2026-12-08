@@ -39,8 +39,8 @@ not read, and `encoding/json` writes it as its type says.
 
 What an issue's metadata may hold is decided in one place, for a value a caller gives and for one
 a decoder found in the input alike. A value is refused if it holds a string or map key that is not
-UTF-8, a map whose keys are neither strings nor integers (the keys `encoding/json` writes; a float
-key such as NaN is no longer taken), nests deeper than 1000 (as a value that holds itself does), or
+UTF-8, a map whose keys are neither strings nor integers, nests deeper than 1000 (as a value that
+holds itself does), or
 holds more than 100000 values counted as its copy would hold them, so that a slice shared in many
 places counts in each and a value of a few dozen slices cannot copy into a billion. Each is counted
 from the value under its key: what `WithMeta` takes, `Meta` and `Render` give back, where `Meta`
@@ -49,7 +49,15 @@ a caller gives is refused with a panic; one a decoder found is named in words in
 the issue is made all the same: the duplicates of a `Unique` or `UniqueBy` list hold
 `non-UTF-8 string`, `value nested deeper than 1000`, `value holding more than 100000 values` or
 `map whose keys are no strings or integers` in place of such an element, where these used to panic
-or run without end.
+or run without end; past 100000 duplicates, the list keeps the first 99999 and ends with
+`and N more`, so `duplicates` is a list whatever it holds. `Interpolate` and `InterpolateFully`
+take each value they write as `WithMeta` does, and panic where it would.
+
+This breaks code that put a map with keys of another type in metadata, such as a `map[float64]T`,
+a `map[bool]T`, or a map keyed by a struct or by a type with a `MarshalText`: `WithMeta` panics on
+it now. Such a key reads as text only by a conversion of the program's, which an issue does not
+run; and a float key may be NaN, which equals no key, itself included. Convert the keys to strings
+before putting the map in an issue.
 
 A message writes a metadata value by what it holds and calls none of its methods. It used to call
 the `String` method of a type of the program's, which could panic or say anything; now a named

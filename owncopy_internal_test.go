@@ -35,6 +35,20 @@ func TestAnOwnCopyIsEqualAndSharesNothing(t *testing.T) {
 	}
 }
 
+// The duplicates a decoder found are held as a list that metaCopy takes, so
+// Meta never refuses them, however many there are: past metaValues, the last
+// says how many more there were.
+func TestDuplicatesAreHeldAsAListMetaTakes(t *testing.T) {
+	h := heldAll(make([]int, metaValues+1))
+	list, ok := h.value.([]any)
+	if !ok || len(list) != metaValues || list[len(list)-1] != "and 2 more" {
+		t.Fatalf("%T of %d, ending %v", h.value, len(list), list[len(list)-1])
+	}
+	if _, refusal := tryMetaCopy(h.value, newMetaReading(0)); refusal != nil {
+		t.Error(refusal.reason)
+	}
+}
+
 // shared is where a and b, equal trees, hold the same non-empty slice or the same map.
 func shared(a, b reflect.Value) (string, bool) {
 	if !a.IsValid() || !b.IsValid() {

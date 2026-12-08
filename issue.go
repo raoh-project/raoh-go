@@ -67,7 +67,8 @@ func (i Issue) WithMessageKey(key string) Issue {
 //
 // Metadata is a tree of values like JSON's: scalars, and slices, arrays, maps
 // and interfaces holding more of them, a map's keys being strings or integers,
-// as encoding/json writes a key. The issue owns that tree: WithMeta copies
+// which read as text with no conversion of the program's. The issue owns that
+// tree: WithMeta copies
 // every slice, array and map in value, at any depth, so changing them
 // afterwards does not change the issue, and Meta hands out copies of its own.
 // A struct or a pointer in the tree, such as a time.Time, is a value of the
@@ -85,6 +86,12 @@ func (i Issue) WithMessageKey(key string) Issue {
 // writes, a struct or a pointer, is written as its type's name.
 func (i Issue) WithMeta(key string, value any) Issue {
 	return i.withHeld(requireText(key, "a metadata key"), metaValue(value))
+}
+
+// heldMeta is the value i holds under name, as it holds it.
+func (i Issue) heldMeta(name string) (held, bool) {
+	v, ok := i.meta[name]
+	return held{v}, ok
 }
 
 // withHeld returns i with h under key, as it is.
