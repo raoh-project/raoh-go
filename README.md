@@ -108,8 +108,8 @@ same:
   object's field is handed one
 - a boolean or a string: a value of any type whose underlying type is `bool` or `string`, such as
   `type Status string`, except `json.Number`
-- a number: `json.Number`, or a value of any integer or float type, named types such as
-  `time.Duration` included
+- a number: a `json.Number` that holds a JSON number, or a value of any integer or float type,
+  named types such as `time.Duration` included
 - an array: a value of any type whose underlying type is `[]any`
 - bytes: a value of any type whose underlying type is `[]byte`, which only `raoh.Bytes()` reads;
   `DecodeJSON` never gives one
@@ -128,8 +128,9 @@ the `line` and `column` where it stopped being JSON.
 these and nothing else, and a value is of a kind exactly when the reader of that kind reads it, so
 code that hands Go values on to another reader of the input model, such as an adapter for a library
 in another language, reads them as the decoders do by asking the same. A string that is not UTF-8,
-a nil map, a `map[string]any` with a key that is not UTF-8 and a value of any other type are
-`raoh.KindUnknown`. A decoder of a scalar, a list or a dict refuses a value of another kind, `null`
+a nil map, a `map[string]any` with a key that is not UTF-8, a `json.Number` holding text that is no
+JSON number, such as `NaN` or `+1`, and a value of any other type are `raoh.KindUnknown`. A
+`float64` NaN or infinity is a number: it is a value of the type, not text that claims to be one. A decoder of a scalar, a list or a dict refuses a value of another kind, `null`
 as `required` and any other as `type_mismatch` with the `actual` that `raoh.ActualOf` gives, and a
 field of an `Object` read with a decoder does the same at its member; a decoder that reads no kind,
 such as one made with `NewDecoder` or `Fallback`, or an `Object` of optional fields only, may take

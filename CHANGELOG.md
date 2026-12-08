@@ -23,6 +23,10 @@ strings and objects refuse. A decoder now names them otherwise in `actual`:
   such a key as an unknown field, its bytes in the issue. `Strict` and `Object` refuse it as
   `type_mismatch` where they read members; neither reads it as having none, as they read what is
   no object, so it does not pass by an unknown field or a missing optional one
+- a `json.Number` that holds no JSON number, such as `json.Number("NaN")`, `"0x10"` or `"+1"`, is
+  `json.Number that is not a JSON number`, not `number`. It is a string nothing checked, and the
+  decoders read its text as Go parses numbers: `Float64` gave NaN for `"NaN"`, which no JSON
+  number is. A `float64` NaN or infinity stays a number
 
 An issue holds only text, and a Go string can hold any bytes, which `encoding/json` writes with
 U+FFFD in their place: an issue that held them was written as another. What a caller configures

@@ -38,6 +38,8 @@ func inputs(t *testing.T) []struct {
 		{"named string", namedString("a"), raoh.KindString, "string"},
 		{"non-UTF-8 string", string([]byte{0xff}), raoh.KindUnknown, "non-UTF-8 string"},
 		{"json.Number", json.Number("1.50"), raoh.KindNumber, "number"},
+		{"json.Number past a float64", json.Number("1e400"), raoh.KindNumber, "number"},
+		{"json.Number of no number", json.Number("NaN"), raoh.KindUnknown, "json.Number that is not a JSON number"},
 		{"int8", int8(-1), raoh.KindNumber, "number"},
 		{"uint64", uint64(math.MaxUint64), raoh.KindNumber, "number"},
 		{"time.Duration", time.Second, raoh.KindNumber, "number"},
@@ -67,6 +69,22 @@ func TestEachValueIsOfOneKind(t *testing.T) {
 		}
 		if got := raoh.ActualOf(c.v); got != c.actual {
 			t.Errorf("%s: ActualOf = %q, want %q", c.name, got, c.actual)
+		}
+	}
+}
+
+// A json.Number is a number when its text is a JSON number, whatever value that
+// writes, and not otherwise: each text that is none breaks one rule of the
+// grammar.
+func TestAJSONNumberIsANumberByItsText(t *testing.T) {
+	for _, text := range []string{"0", "-0", "1.50", "0.0e-0", "1E+2", "123456789012345678901234567890"} {
+		if raoh.KindOf(json.Number(text)) != raoh.KindNumber {
+			t.Errorf("%q is no number", text)
+		}
+	}
+	for _, text := range []string{"", "-", "+1", "01", "-01", ".5", "1.", "1e", "1e+", "1.e1", "0x10", "1_000", " 1", "1 ", "NaN", "Infinity"} {
+		if raoh.KindOf(json.Number(text)) != raoh.KindUnknown {
+			t.Errorf("%q is a number", text)
 		}
 	}
 }
