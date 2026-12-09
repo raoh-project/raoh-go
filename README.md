@@ -155,11 +155,15 @@ how many Go objects stand for it, and sharing can make the tree exponentially la
 holding the one below it twice, thirty deep, is thirty slices and a billion values. The caller
 bounds the size of what it hands over.
 
-### `error`, `Issues` and failures of the program
+### `error`, `Issues` and runs that end without an answer
 
 `Decode` returns an `error`. When the error holds an `*Issues`, the whole error means the input
-was invalid, and `errors.AsType[*raoh.Issues](err)` finds it. Any other error is a failure of the
-program itself and is returned as the function that produced it returned it.
+was invalid, and `errors.AsType[*raoh.Issues](err)` finds it. Any other error means the run ended
+without an answer, and says nothing about whether the input conforms. It is one of two:
+
+- a failure of the program, returned as the function that produced it returned it
+- a run that would go deeper than 128 `Lazy` decoders, returned as an
+  `*raoh.EvaluationLimitExceededError`; see [Recursive structures](#recursive-structures)
 
 A function given to `AndThen` returns `(U, error)`, so an existing constructor such as
 `NewPeriod(start, end time.Time) (Period, error)` can be passed as it is. What it returns decides
@@ -171,9 +175,6 @@ what the error means:
   `Decode`
 - an error that mixes issues with any other error is a failure of the program too, and the issues
   in it are hidden, so `errors.AsType[*raoh.Issues]` never takes it for invalid input
-
-A run that would go deeper than 128 `Lazy` decoders stops, and `Decode` returns an
-`*raoh.EvaluationLimitExceededError`; see [Recursive structures](#recursive-structures).
 
 ### `Issue` and `Issues`
 

@@ -104,12 +104,26 @@ func TestALazyThatIsItsOwnDecoderStops(t *testing.T) {
 	if !stop.Path().IsRoot() || stop.Error() != "raoh: a run would go deeper than 128 lazy decoders at the root" {
 		t.Fatal(stop.Path(), stop.Error())
 	}
+
+	// The message writes a member name as Issue.String does; Path keeps it as it is.
+	_, err = raoh.Dict(self).Decode(map[string]any{"a\nb\\c": "x"})
+	stop = stopIn(t, err)
+	if !stop.Path().Equal(raoh.PathOf("a\nb\\c")) || stop.Error() != `raoh: a run would go deeper than 128 lazy decoders at /a\nb\\c` {
+		t.Fatal(stop.Path(), stop.Error())
+	}
 }
 
-func TestARunStoppedInsideFallbackStaysStopped(t *testing.T) {
-	var supplied int
-	_, err := tree(&supplied).Fallback(-1).Decode(chain(lazyLimit + 1))
+func TestARunStoppedAfterIssuesInsideFallbackStaysStopped(t *testing.T) {
+	var supplied, fallbacks int
+	d := raoh.Object(raoh.Fields().Field("a", raoh.Int()).Field("b", tree(&supplied))).
+		Map(func(a, b int) int { return a + b }).
+		FallbackFunc(func(raoh.Issues) int { fallbacks++; return -1 })
+
+	_, err := d.Decode(map[string]any{"a": "x", "b": chain(lazyLimit + 1)})
 	stopIn(t, err)
+	if fallbacks != 0 {
+		t.Fatal(fallbacks)
+	}
 }
 
 func TestARunStoppedInTheFirstAlternativeOfOneOfDoesNotRunTheSecond(t *testing.T) {
@@ -146,7 +160,8 @@ func TestTheDepthOneChildOrAlternativeReachesIsNotCarriedToTheNext(t *testing.T)
 
 // Each combinator that looks at what a decoder inside it gave, rather than
 // returning it as it is, neither takes a stop for issues nor runs anything
-// after it.
+// after it. Where one gathers issues, an issue comes before the stop, and the
+// stop is still what Decode returns.
 func TestACombinatorNeitherGathersAStopNorRunsAnythingAfterIt(t *testing.T) {
 	var supplied, called int
 	count := func(int) int { called++; return 0 }
@@ -156,20 +171,24 @@ func TestACombinatorNeitherGathersAStopNorRunsAnythingAfterIt(t *testing.T) {
 	// A Lazy of tree enters 129 Lazy decoders on stops and one on goesOn.
 	stops, goesOn := chain(lazyLimit), chain(0)
 	inner := lazyTree(&supplied)
+	// The issue before the stop is the Lazy of tree given 1, which enters one.
+	issuesBefore := map[string]int{"Object": 1, "List": 1, "Dict": 1}
 
 	for _, c := range []struct {
 		name string
 		d    raoh.Decoder[any, int]
 		in   any
 	}{
-		{"Object", raoh.Object(raoh.Fields().Field("a", inner).Field("b", inner)).
-			Map(func(a, b int) int { called++; return 0 }), map[string]any{"a": stops, "b": goesOn}},
+		{"Object", raoh.Object(raoh.Fields().Field("a", inner).Field("b", inner).Field("c", inner)).Strict().
+			Map(func(a, b, c int) int { called++; return 0 }), map[string]any{"a": 1, "b": stops, "c": goesOn, "d": 0}},
+		{"Strict", raoh.Strict(inner).Map(count), stops},
+		{"OneOf", raoh.OneOf[int](raoh.Int(), inner, raoh.NewDecoder(func(any) (int, error) { called++; return 0, nil })), stops},
 		{"Optional", raoh.Object(raoh.Fields().Field("a", raoh.Optional(inner))).
 			Map(func(*int) int { called++; return 0 }), map[string]any{"a": stops}},
 		{"PresenceOf", raoh.Object(raoh.Fields().Field("a", raoh.PresenceOf(inner))).
 			Map(func(raoh.Presence[int]) int { called++; return 0 }), map[string]any{"a": stops}},
-		{"List", raoh.List(inner).Map(func([]int) int { called++; return 0 }), []any{stops, goesOn}},
-		{"Dict", raoh.Dict(inner).Map(func(map[string]int) int { called++; return 0 }), map[string]any{"a": stops, "b": goesOn}},
+		{"List", raoh.List(inner).Map(func([]int) int { called++; return 0 }), []any{1, stops, goesOn}},
+		{"Dict", raoh.Dict(inner).Map(func(map[string]int) int { called++; return 0 }), map[string]any{"a": 1, "b": stops, "c": goesOn}},
 		{"Nullable", raoh.Nullable(inner).Map(func(*int) int { called++; return 0 }), stops},
 		{"Map", inner.Map(count), stops},
 		{"AndThen", inner.AndThen(countErr), stops},
@@ -189,7 +208,7 @@ func TestACombinatorNeitherGathersAStopNorRunsAnythingAfterIt(t *testing.T) {
 			supplied, called = 0, 0
 			_, err := c.d.Decode(c.in)
 			stopIn(t, err)
-			if called != 0 || supplied > lazyLimit {
+			if called != 0 || supplied > lazyLimit+issuesBefore[c.name] {
 				t.Fatal(called, supplied)
 			}
 		})

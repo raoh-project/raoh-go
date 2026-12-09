@@ -220,11 +220,7 @@ func (i Issue) Message(r Resolver) string {
 // a Go escape, and a backslash as two: no input can make the text read as
 // more than one issue.
 func (i Issue) String() string {
-	p := i.Path().String()
-	if p == "" {
-		p = "(root)"
-	}
-	return escapeForLog(p) + ": " + escapeForLog(i.Message(English))
+	return i.Path().logText("(root)") + ": " + escapeForLog(i.Message(English))
 }
 
 func escapeForLog(s string) string {

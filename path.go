@@ -132,7 +132,8 @@ func (p Path) Segments() []string {
 // pointerEscape writes a segment of a JSON Pointer: ~ as ~0 and / as ~1.
 var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
 
-// String returns p as a JSON Pointer (RFC 6901). The root is "".
+// String returns p as a JSON Pointer (RFC 6901). The root is "". A member name
+// is written as the input has it, newlines included.
 func (p Path) String() string {
 	var b strings.Builder
 	for _, s := range p.Segments() {
@@ -144,6 +145,17 @@ func (p Path) String() string {
 		}
 	}
 	return b.String()
+}
+
+// logText is p for a line of a log: root at the root, and elsewhere String
+// with the escapes of escapeForLog, so that no member name can make one line
+// read as two. Every text of this package that names a path for a person
+// writes it with logText.
+func (p Path) logText(root string) string {
+	if p.IsRoot() {
+		return root
+	}
+	return escapeForLog(p.String())
 }
 
 // Append returns other below p: the path that reads other as relative to p.

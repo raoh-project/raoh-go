@@ -27,11 +27,10 @@ func (e *EvaluationLimitExceededError) Limit() int { return e.limit }
 // no run.
 func (e *EvaluationLimitExceededError) Path() Path { return Path{node: e.at} }
 
-// Error says the limit and where the run stopped, as Limit and Path do.
+// Error says the limit and where the run stopped, as Limit and Path do. The
+// path is written as [Issue.String] writes one: a character of a member name
+// that is not graphic, such as a newline, as a Go escape, and a backslash as
+// two.
 func (e *EvaluationLimitExceededError) Error() string {
-	at := "the root"
-	if p := e.Path(); !p.IsRoot() {
-		at = p.String()
-	}
-	return fmt.Sprintf("raoh: a run would go deeper than %d lazy decoders at %s", e.limit, at)
+	return fmt.Sprintf("raoh: a run would go deeper than %d lazy decoders at %s", e.limit, e.Path().logText("the root"))
 }

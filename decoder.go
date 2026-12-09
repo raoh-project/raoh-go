@@ -12,9 +12,10 @@ import (
 // Lazy stops it; it stops the decode at once and says nothing about whether
 // the input conforms.
 //
-// Only succeed, invalid, aborted and failAs build an outcome, and none is
-// changed once built, so none holds both issues and an error and no reader has
-// to choose between them.
+// Only succeed, invalid, invalidAll, aborted and failAs build an outcome, so
+// none holds both issues and an error and no reader has to choose between
+// them. invalid and invalidAll are given at least one issue, and aborted an
+// error that is not nil; given nothing, each would build a success.
 type outcome[T any] struct {
 	value  T
 	issues Issues
@@ -25,9 +26,11 @@ func (o outcome[T]) failed() bool { return o.err != nil || o.issues.Len() > 0 }
 
 func succeed[T any](v T) outcome[T] { return outcome[T]{value: v} }
 
-func invalid[T any](issues ...Issue) outcome[T] {
-	return outcome[T]{issues: Issues{items: issues}}
-}
+func invalid[T any](issues ...Issue) outcome[T] { return invalidAll[T](Issues{items: issues}) }
+
+// invalidAll keeps issues whole, so a later Add or Merge to them can still
+// extend their array in place.
+func invalidAll[T any](issues Issues) outcome[T] { return outcome[T]{issues: issues} }
 
 func aborted[T any](err error) outcome[T] { return outcome[T]{err: err} }
 
@@ -46,7 +49,7 @@ func fromRelativeError[T any](v T, err error, at Path) outcome[T] {
 	}
 	o := failedError[T](err)
 	if o.issues.Len() > 0 {
-		return invalid[T](o.issues.Rebase(at).items...)
+		return invalidAll[T](o.issues.Rebase(at))
 	}
 	return o
 }
@@ -63,7 +66,7 @@ func fromAbsoluteError[T any](v T, err error) outcome[T] {
 func failedError[T any](err error) outcome[T] {
 	if is, ok := asIssues(err); ok {
 		// What a caller returns is the caller's, whatever decode it came from.
-		return invalid[T](is.published().items...)
+		return invalidAll[T](is.published())
 	}
 	if _, mixed := errors.AsType[*Issues](err); mixed {
 		err = &executionError{err}
@@ -201,12 +204,12 @@ func NewDecoderWithPath[I, T any](f func(in I, at Path) (T, error)) Decoder[I, T
 
 // Decode decodes in. When the error holds an *Issues, the whole error means
 // the input was invalid, so errors.AsType[*raoh.Issues] tells invalid input
-// from a failure of the program. A failure of the program is returned as the
-// function that produced it returned it, unless issues were mixed into it.
-//
-// Each call is a run of its own. A run that would go deeper than 128 [Lazy]
-// decoders stops, and Decode returns an [*EvaluationLimitExceededError], which
-// holds no issues and says nothing about whether the input conforms.
+// from a run that ended without an answer. Any other error is such a run, and
+// says nothing about whether the input conforms: a failure of the program,
+// returned as the function that produced it returned it unless issues were
+// mixed into it, or a run that would go deeper than 128 [Lazy] decoders,
+// returned as an [*EvaluationLimitExceededError]. Each call is a run of its
+// own.
 func (d Decoder[I, T]) Decode(in I) (T, error) {
 	d.requireRun("Decoder.Decode")
 	o := d.run(in, Path{})

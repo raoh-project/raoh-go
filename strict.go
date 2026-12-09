@@ -69,6 +69,6 @@ func Strict[T any](d DecoderOf[T], fields ...string) Decoder[any, T] {
 			return o
 		}
 		// What d returned may be shared, so it is merged, not appended to.
-		return invalid[T](o.issues.Merge(unknown).items...)
+		return invalidAll[T](o.issues.Merge(unknown))
 	}}
 }

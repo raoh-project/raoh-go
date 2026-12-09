@@ -5,8 +5,8 @@
 // turns an input into a value, or reports every issue in it as [Issues].
 // Decode returns the value and a nil error, or the zero value and an error.
 // When the input was invalid, that error is an *Issues, so
-// errors.AsType[*raoh.Issues] tells invalid input from a failure of the
-// program:
+// errors.AsType[*raoh.Issues] tells invalid input from a run that ended
+// without an answer, such as a failure of the program:
 //
 //	user, err := raoh.DecodeJSON(body, userDecoder)
 //	if issues, ok := errors.AsType[*raoh.Issues](err); ok {

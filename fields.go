@@ -161,5 +161,5 @@ func collected[R any](c *collector) outcome[R] {
 	if c.err != nil {
 		return aborted[R](c.err)
 	}
-	return invalid[R](c.issues.items...)
+	return invalidAll[R](c.issues)
 }

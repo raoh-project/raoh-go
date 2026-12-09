@@ -45,7 +45,7 @@ func newList[T any](element Decoder[any, T], s scalar[[]T]) ListDecoder[T] {
 			values = append(values, o.value)
 		}
 		if issues.Len() > 0 {
-			return invalid[[]T](issues.items...)
+			return invalidAll[[]T](issues)
 		}
 		return s.run(values, at)
 	}}, element, s}
@@ -258,7 +258,7 @@ func newDict[T any](value Decoder[any, T], s scalar[map[string]T]) DictDecoder[T
 			values[name] = o.value
 		}
 		if issues.Len() > 0 {
-			return invalid[map[string]T](issues.items...)
+			return invalidAll[map[string]T](issues)
 		}
 		return s.run(values, at)
 	}}, value, s}
