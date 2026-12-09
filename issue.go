@@ -228,11 +228,12 @@ func (i Issue) String() string {
 
 // escapeForLog writes s for a line of a log. A backslash is written as two;
 // a tab, line feed and carriage return as \t, \n and \r; every other C0 and
-// C1 control, U+2028, U+2029 and the controls of the Unicode Bidirectional
-// Algorithm, so that the input cannot change the order with characters nobody
-// sees, as \u{hex} of the code point, lowercase and without leading zeros;
-// and, in a path's text, a colon as \u{3a}. Every
-// other character is written as it is: the list is fixed and does not follow
+// C1 control, U+2028, U+2029 and the characters of the Unicode property
+// Bidi_Control, so that the input cannot embed, override or isolate a
+// direction or place a directional mark, as \u{hex} of the code point,
+// lowercase and without leading zeros; and, in a path's text, a colon as
+// \u{3a}. Every other character is written as it is, and keeps its own
+// direction whether it is seen or not: the list is fixed and does not follow
 // the version of Unicode.
 func escapeForLog(s string, path bool) string {
 	if !strings.ContainsFunc(s, func(r rune) bool { return escapedInLog(r, path) }) {

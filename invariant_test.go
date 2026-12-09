@@ -590,3 +590,14 @@ func TestIssuesAreWrittenForALogAsTheSpecificationWritesThem(t *testing.T) {
 		t.Errorf("%q at %q", first.Message(raoh.English), first.Path())
 	}
 }
+
+// A member name read from JSON reaches the line through the path a strict
+// object decoder gives the unknown member.
+func TestAnUnknownMemberReadFromJSONIsWrittenForALog(t *testing.T) {
+	d := raoh.Object(raoh.Fields().Field("a", raoh.Int())).Strict().Map(func(int) int { return 0 })
+	// The name x, a colon, a line feed and U+202E, written with JSON's escapes.
+	_, err := raoh.DecodeJSON([]byte(`{"a": 1, "x:\n\u`+`202e": 1}`), d)
+	if want := `/x\u{3a}\n\u{202e}: unknown field`; err == nil || err.Error() != want {
+		t.Errorf("%v, want %q", err, want)
+	}
+}
