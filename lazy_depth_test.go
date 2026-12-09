@@ -76,11 +76,6 @@ func TestATreeAsDeepAsTheLimitIsDecodedAndOneLevelDeeperStopsWithoutCallingTheLa
 	var supplied int
 	d := tree(&supplied)
 
-	if v, err := d.Decode(chain(lazyLimit)); err != nil || v != lazyLimit+1 {
-		t.Fatal(v, err)
-	}
-
-	supplied = 0
 	_, err := d.Decode(chain(lazyLimit + 1))
 	stop := stopIn(t, err)
 	if stop.Limit() != lazyLimit || !stop.Path().Equal(lazyAt(lazyLimit+1)) {
@@ -92,6 +87,11 @@ func TestATreeAsDeepAsTheLimitIsDecodedAndOneLevelDeeperStopsWithoutCallingTheLa
 	// The Lazy calls its function once for each level it entered.
 	if supplied != lazyLimit {
 		t.Fatal(supplied)
+	}
+
+	// The run that stopped leaves nothing behind for the next.
+	if v, err := d.Decode(chain(lazyLimit)); err != nil || v != lazyLimit+1 {
+		t.Fatal(v, err)
 	}
 }
 

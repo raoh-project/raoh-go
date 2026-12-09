@@ -121,7 +121,8 @@ func Fields() fields0 { return fields0{} }
 // input as it is. Strict reports nothing of an input that has no members.
 func Object[F interface{ object() O }, O any](f F) O { return f.object() }
 
-// collector gathers the outcomes of the fields of one object.
+// collector gathers the outcomes of the fields of one object. Once a field
+// aborts the run, it reads nothing more and gives that abort alone.
 type collector struct {
 	issues Issues
 	err    error
@@ -134,7 +135,7 @@ func read[T any](c *collector, p part[T], in any, m *JSONObject, at Path) T {
 	}
 	o := p(in, m, at)
 	if o.err != nil {
-		c.err = o.err
+		*c = collector{err: o.err}
 		return zero
 	}
 	c.issues.appendInPlace(o.issues.items...)
@@ -144,6 +145,9 @@ func read[T any](c *collector, p part[T], in any, m *JSONObject, at Path) T {
 // unknown reports unknown_field with the member's name as field for each
 // member not in names, in the order the input has its members.
 func (c *collector) unknown(m *JSONObject, at Path, names []string) {
+	if c.err != nil {
+		return
+	}
 	for _, k := range m.names {
 		if !slices.Contains(names, k) {
 			c.issues.appendInPlace(unknownMember(k, at.key(k)))
@@ -154,5 +158,8 @@ func (c *collector) unknown(m *JSONObject, at Path, names []string) {
 func (c *collector) failed() bool { return c.err != nil || c.issues.Len() > 0 }
 
 func collected[R any](c *collector) outcome[R] {
-	return outcome[R]{issues: c.issues, err: c.err}
+	if c.err != nil {
+		return aborted[R](c.err)
+	}
+	return invalid[R](c.issues.items...)
 }

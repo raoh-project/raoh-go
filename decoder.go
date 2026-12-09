@@ -6,9 +6,15 @@ import (
 	"reflect"
 )
 
-// outcome is what a decoder produces at one step. Exactly one holds:
-// success (no issues, nil err), invalid input (issues, nil err) or a failure
-// of the program (non-nil err), which stops the decode at once.
+// outcome is what a decoder produces at one step. Exactly one holds: success
+// (no issues, nil err), invalid input (issues, nil err) or an aborted run
+// (non-nil err, no issues). A run aborts on a failure of the program or where
+// Lazy stops it; it stops the decode at once and says nothing about whether
+// the input conforms.
+//
+// Only succeed, invalid, aborted and failAs build an outcome, and none is
+// changed once built, so none holds both issues and an error and no reader has
+// to choose between them.
 type outcome[T any] struct {
 	value  T
 	issues Issues
@@ -22,6 +28,8 @@ func succeed[T any](v T) outcome[T] { return outcome[T]{value: v} }
 func invalid[T any](issues ...Issue) outcome[T] {
 	return outcome[T]{issues: Issues{items: issues}}
 }
+
+func aborted[T any](err error) outcome[T] { return outcome[T]{err: err} }
 
 // failAs carries the failure of o over to an outcome of another type.
 func failAs[U, T any](o outcome[T]) outcome[U] {
@@ -38,7 +46,7 @@ func fromRelativeError[T any](v T, err error, at Path) outcome[T] {
 	}
 	o := failedError[T](err)
 	if o.issues.Len() > 0 {
-		o.issues = o.issues.Rebase(at)
+		return invalid[T](o.issues.Rebase(at).items...)
 	}
 	return o
 }
@@ -60,7 +68,7 @@ func failedError[T any](err error) outcome[T] {
 	if _, mixed := errors.AsType[*Issues](err); mixed {
 		err = &executionError{err}
 	}
-	return outcome[T]{err: err}
+	return aborted[T](err)
 }
 
 // executionError is a failure of the program whose error tree also holds
@@ -369,7 +377,7 @@ func (d Decoder[I, T]) FallbackFunc(f func(Issues) T) Decoder[I, T] {
 	requireArgument(f != nil, "Decoder.FallbackFunc", "f")
 	return Decoder[I, T]{func(in I, at Path) outcome[T] {
 		o := d.run(in, at)
-		if o.err == nil && o.issues.Len() > 0 {
+		if o.issues.Len() > 0 {
 			return succeed(f(o.issues.published()))
 		}
 		return o
@@ -421,7 +429,7 @@ func Lazy[T any](f func() Decoder[any, T]) Decoder[any, T] {
 		// Entered before f is called, so a run past the limit never calls it.
 		inside, stop := at.enterLazy()
 		if stop != nil {
-			return outcome[T]{err: stop}
+			return aborted[T](stop)
 		}
 		return f().run(in, inside)
 	}}
