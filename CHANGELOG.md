@@ -6,6 +6,19 @@ gives its date.
 
 ## Unreleased
 
+A run stops at the 129th `Lazy`. A recursive decoder took more of the goroutine's stack for each
+level of nesting it read, so deep input, or a `Lazy` that reaches itself without reading any input,
+ran until the stack ran out. A run now counts the `Lazy` decoders it is inside along the chain of
+calls, and one that would enter the 129th stops without calling that `Lazy`'s function: `Decode`
+returns an `*EvaluationLimitExceededError` with the limit and the path of the `Lazy`, as the Raoh
+Specification's `evaluation.md` fixes for every implementation. The depth one field, element or
+alternative reaches is not carried to the next. A stopped run is not an issue: `Fallback` does not
+replace it, `OneOf` does not try the next alternative, and an object, list or dict decodes nothing
+after it. The count travels with the `Path` a decoder is given, which `Equal`, `Segments` and
+`String` ignore; an `Issue` and the error keep their path without it. A function that calls
+`Decode` starts a run of its own, and recursion across such runs is not counted. The limit bounds
+recursion through `Lazy`: it does not promise that every decoder fits on the stack.
+
 How a Go value is read as input is public, for code that hands Go values on to another reader of
 the input model and has to read them as the decoders do. `KindOf` gives a value's `Kind`, read
 from `AsBool`, `AsString`, `AsNumber`, `AsArray`, `AsObject` and `AsBytes` and from nothing else,

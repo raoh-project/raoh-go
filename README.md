@@ -155,11 +155,15 @@ how many Go objects stand for it, and sharing can make the tree exponentially la
 holding the one below it twice, thirty deep, is thirty slices and a billion values. The caller
 bounds the size of what it hands over.
 
-### `error`, `Issues` and failures of the program
+### `error`, `Issues` and runs that end without an answer
 
 `Decode` returns an `error`. When the error holds an `*Issues`, the whole error means the input
-was invalid, and `errors.AsType[*raoh.Issues](err)` finds it. Any other error is a failure of the
-program itself and is returned as the function that produced it returned it.
+was invalid, and `errors.AsType[*raoh.Issues](err)` finds it. Any other error means the run ended
+without an answer, and says nothing about whether the input conforms. It is one of two:
+
+- a failure of the program, returned as the function that produced it returned it
+- a run that would go deeper than 128 `Lazy` decoders, returned as an
+  `*raoh.EvaluationLimitExceededError`; see [Recursive structures](#recursive-structures)
 
 A function given to `AndThen` returns `(U, error)`, so an existing constructor such as
 `NewPeriod(start, end time.Time) (Period, error)` can be passed as it is. What it returns decides
@@ -373,7 +377,8 @@ for an `Object`, and can be given to each variant of a `Discriminate`, or to the
 `d.Default(v)` gives `v` when the input is missing or `null`, which it looks at before `d` runs, and
 gives what `d` gives for any other input, failure included: an object missing a member still reports
 its `required`, and `raoh.Nullable(d).Default(v)` gives `v` for `null`.
-`d.Fallback(v)` gives `v` whatever issues `d` reports. Neither hides a failure of the program.
+`d.Fallback(v)` gives `v` whatever issues `d` reports. Neither hides a failure of the program or a
+stopped run.
 `d.DefaultFunc(f)` and `d.FallbackFunc(f)` compute the value instead: `f` is called only when the
 default or the fallback is needed, and the function given to `FallbackFunc` receives the `Issues`
 `d` reported, at their paths in the whole input.
@@ -415,6 +420,17 @@ func categoryDecoder() raoh.Decoder[any, Category] {
 	).Map(NewCategory)
 }
 ```
+
+A run goes at most 128 `Lazy` decoders deep along one chain of calls, as the Raoh Specification's
+`evaluation.md` fixes for every implementation. The depth one field, element or alternative reaches
+is not carried to the next. Input nested deeper, or a `Lazy` that reaches itself without reading
+any input, stops the run: `Decode` returns an `*raoh.EvaluationLimitExceededError`, which names the
+limit and the path of the `Lazy` it did not enter, and that `Lazy`'s function is not called. A
+stopped run is not an issue and says nothing about whether the input conforms: `Fallback` does not
+replace it, `OneOf` does not try another alternative, and an object, list or dict decodes nothing
+after it. The limit bounds recursion through `Lazy`; it does not promise that every decoder fits
+on the stack. A function given to `NewDecoder` or `AndThen` that calls `Decode` starts a run of its
+own with its own limit, and recursion across such runs is not counted.
 
 ## Encoders
 

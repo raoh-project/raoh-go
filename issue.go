@@ -18,7 +18,9 @@ import (
 // [Resolver] such as [English] or [Japanese]. A message given with
 // [Issue.WithMessage] replaces that sentence in every language.
 type Issue struct {
-	path          Path
+	// at is where the issue is, without the state of the run the path it was
+	// given carried, so an issue carries nothing of one run into another.
+	at            *pathNode
 	code          string
 	messageKey    string
 	meta          map[string]any
@@ -138,16 +140,18 @@ func (i Issue) WithMessage(message string) Issue {
 	return i
 }
 
-// At returns i at path p.
+// At returns i at path p. The issue keeps where p is, and not the state of
+// the run p was given in.
 func (i Issue) At(p Path) Issue {
-	i.path = p
+	i.at = p.node
 	return i
 }
 
 // Rebase returns i with its path read as relative to prefix. The issues of a
-// one_of_failed's candidates are of the same input, and move with it.
+// one_of_failed's candidates are of the same input, and move with it. Only
+// where prefix is is kept, as At keeps it.
 func (i Issue) Rebase(prefix Path) Issue {
-	i.path = prefix.Append(i.path)
+	i.at = prefix.Append(i.Path()).node
 	if i.candidates != nil {
 		moved := make([]candidate, len(*i.candidates))
 		for n, c := range *i.candidates {
@@ -159,7 +163,7 @@ func (i Issue) Rebase(prefix Path) Issue {
 }
 
 // Path returns where in the input the problem is.
-func (i Issue) Path() Path { return i.path }
+func (i Issue) Path() Path { return Path{node: i.at} }
 
 // Code returns what kind of problem it is: one of the Code constants or a
 // caller's own.
@@ -216,11 +220,7 @@ func (i Issue) Message(r Resolver) string {
 // a Go escape, and a backslash as two: no input can make the text read as
 // more than one issue.
 func (i Issue) String() string {
-	p := i.path.String()
-	if p == "" {
-		p = "(root)"
-	}
-	return escapeForLog(p) + ": " + escapeForLog(i.Message(English))
+	return i.Path().logText("(root)") + ": " + escapeForLog(i.Message(English))
 }
 
 func escapeForLog(s string) string {
@@ -322,7 +322,7 @@ type RenderedIssue struct {
 func (is Issues) Render(r Resolver) []RenderedIssue {
 	out := make([]RenderedIssue, len(is.items))
 	for n, i := range is.items {
-		out[n] = RenderedIssue{i.path.String(), i.code, i.Message(r), i.metaIn(r)}
+		out[n] = RenderedIssue{i.Path().String(), i.code, i.Message(r), i.metaIn(r)}
 	}
 	return out
 }
@@ -332,7 +332,7 @@ func (is Issues) Render(r Resolver) []RenderedIssue {
 func (is Issues) Flatten(r Resolver) map[string][]string {
 	out := map[string][]string{}
 	for _, i := range is.items {
-		p := i.path.String()
+		p := i.Path().String()
 		out[p] = append(out[p], i.Message(r))
 	}
 	return out
@@ -351,7 +351,7 @@ func (is Issues) Format(r Resolver) map[string]any {
 	root := map[string]any{}
 	for _, i := range is.items {
 		node := root
-		for _, seg := range i.path.Segments() {
+		for _, seg := range i.Path().Segments() {
 			next, ok := node[seg].(map[string]any)
 			if !ok {
 				next = map[string]any{}
@@ -370,7 +370,7 @@ func (is Issues) Format(r Resolver) map[string]any {
 func (is Issues) GroupByPath() map[string]Issues {
 	out := map[string]Issues{}
 	for _, i := range is.items {
-		p := i.path.String()
+		p := i.Path().String()
 		g := out[p]
 		g.appendInPlace(i)
 		out[p] = g

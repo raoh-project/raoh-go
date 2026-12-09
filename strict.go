@@ -48,11 +48,11 @@ func Strict[T any](d DecoderOf[T], fields ...string) Decoder[any, T] {
 		// its own.
 		var reported map[string][]Path
 		for _, i := range o.issues.items {
-			if i.byStrict && i.code == CodeUnknownField && i.path.node != nil && !i.path.node.isIndex {
+			if i.byStrict && i.code == CodeUnknownField && i.at != nil && !i.at.isIndex {
 				if reported == nil {
 					reported = map[string][]Path{}
 				}
-				reported[i.path.node.key] = append(reported[i.path.node.key], i.path)
+				reported[i.at.key] = append(reported[i.at.key], i.Path())
 			}
 		}
 		var unknown Issues
@@ -69,7 +69,6 @@ func Strict[T any](d DecoderOf[T], fields ...string) Decoder[any, T] {
 			return o
 		}
 		// What d returned may be shared, so it is merged, not appended to.
-		o.issues = o.issues.Merge(unknown)
-		return o
+		return invalidAll[T](o.issues.Merge(unknown))
 	}}
 }
