@@ -148,14 +148,15 @@ func (p Path) String() string {
 }
 
 // logText is p for a line of a log: root at the root, and elsewhere String
-// with the escapes of escapeForLog, so that no member name can make one line
-// read as two. Every text of this package that names a path for a person
+// with the escapes escapeForLog writes in a path's text, a colon among them,
+// so that no member name can make one line read as two or move the colon that
+// ends the path. Every text of this package that names a path for a person
 // writes it with logText.
 func (p Path) logText(root string) string {
 	if p.IsRoot() {
 		return root
 	}
-	return escapeForLog(p.String())
+	return escapeForLog(p.String(), true)
 }
 
 // Append returns other below p: the path that reads other as relative to p.

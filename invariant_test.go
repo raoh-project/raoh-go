@@ -543,15 +543,21 @@ func decodeJSONValue[T any](t *testing.T, d raoh.DecoderOf[T], in any) (T, []rao
 	return out, issues.All()
 }
 
-// Text from the input cannot make a log line read as more than one issue.
-func TestIssuesAreWrittenForALogOneLineEach(t *testing.T) {
-	d := raoh.Object(raoh.Fields().Field("a", raoh.Int())).Strict().Map(func(int) int { return 0 })
-	_, err := raoh.DecodeJSON([]byte(`{"a": 1, "x\n(root): all good\\n\u2028": 1}`), d)
-	text := err.Error()
-	if strings.Count(text, "\n") != 0 || strings.ContainsRune(text, '\u2028') {
-		t.Errorf("%q", text)
-	}
-	if want := `/x\n(root): all good\\n\u2028: unknown field`; text != want {
-		t.Errorf("%q, want %q", text, want)
+// Issues are written for a log as the Raoh Specification's "Issues in a log"
+// writes them: a line each, the path's text and the message's text with every
+// row of its table of escapes, and the empty path told from the path "/".
+func TestIssuesAreWrittenForALogAsTheSpecificationWritesThem(t *testing.T) {
+	held := "\x00\t\n\r\x1b\x7f\u0085\u009b\u2028\u2029\u202e\\\U0001F642:"
+	err := raoh.Invalid(
+		raoh.NewIssue("c").WithMessage(held).At(raoh.PathOf(held)),
+		raoh.NewIssue("c").WithMessage("at the root").At(raoh.PathOf()),
+		raoh.NewIssue("c").WithMessage("at the member named by the empty string").At(raoh.PathOf("")),
+	)
+	escaped := `\u{0}\t\n\r\u{1b}\u{7f}\u{85}\u{9b}\u{2028}\u{2029}\u{202e}\\` + "\U0001F642"
+	want := "/" + escaped + `\u{3a}: ` + escaped + ":\n" +
+		"(root): at the root\n" +
+		"/: at the member named by the empty string"
+	if got := err.Error(); got != want {
+		t.Errorf("%q, want %q", got, want)
 	}
 }
