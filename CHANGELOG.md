@@ -99,11 +99,14 @@ An issue written for a log, by `Issue.String` and `Issues.Error`, and the path i
 an `EvaluationLimitExceededError` follow the Raoh Specification's "Issues in a log", so every
 implementation writes the same line. A path's text and a message's text escape a backslash as
 `\\`; a tab, line feed and carriage return as `\t`, `\n` and `\r`; every other C0 and C1 control,
-U+2028, U+2029 and the characters that set the order of the Unicode Bidirectional Algorithm
-(U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) as `\u{hex}`, such as `\u{0}` and
-`\u{202e}`; and, in a path's text, a colon as `\u{3a}`, so the first colon of a line ends the path.
-Every other character is written as it is. These escapes used to be Go's, `\x00` and ` `,
-for every character that is not graphic, a set that grew with the version of Unicode Go has.
+U+2028, U+2029 and the controls of the Unicode Bidirectional Algorithm (U+061C, U+200E, U+200F,
+U+202A to U+202E, U+2066 to U+2069) as `\u{hex}`, such as `\u{0}` and `\u{202e}`; and, in a
+path's text, a colon as `\u{3a}`, so the first colon of a line ends the path. Every other character
+is written as it is. The escapes keep the logical text, the characters a program reads from the
+line, not what a viewer shows: the bidirectional controls are escaped so that the input cannot
+change the order with characters nobody sees, and a viewer still orders right-to-left letters by
+their own direction. These escapes used to be Go's, `\x00` and `\u2028`, for every character that
+is not graphic, a set that grew with the version of Unicode Go has.
 
 ## 0.9.0
 

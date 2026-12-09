@@ -26,7 +26,7 @@ func TestTheTextRulesAreUnicode18(t *testing.T) {
 		{"a ligature uppercases to its letters", raoh.String().ToUpper(), "ﬁ", "FI"},
 		{"a Unicode 18.0.0 case pair", raoh.String().ToUpper(), "ꭋ", "꭬"},
 		{"U+1E6E3 has a combining class from Unicode 18.0.0", raoh.String().NormalizeAs(raoh.NFD), "a\U0001E6E3\u0327", "a\u0327\U0001E6E3"},
-		{"trim takes White_Space and leaves NUL", raoh.String().Trim(), "　  a\x00  ", "a\x00"},
+		{"trim takes White_Space and leaves NUL", raoh.String().Trim(), "　  a\x00 \u2029", "a\x00"},
 	} {
 		got, err := tc.d.Decode(tc.in)
 		if err != nil || got != tc.want {

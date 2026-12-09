@@ -545,19 +545,48 @@ func decodeJSONValue[T any](t *testing.T, d raoh.DecoderOf[T], in any) (T, []rao
 
 // Issues are written for a log as the Raoh Specification's "Issues in a log"
 // writes them: a line each, the path's text and the message's text with every
-// row of its table of escapes, and the empty path told from the path "/".
+// character its table escapes, the characters just outside each of its ranges
+// written as they are, and the empty path told from the path "/". The issues
+// keep their paths and messages as they were.
 func TestIssuesAreWrittenForALogAsTheSpecificationWritesThem(t *testing.T) {
-	held := "\x00\t\n\r\x1b\x7f\u0085\u009b\u2028\u2029\u202e\\\U0001F642:"
+	var held, escaped strings.Builder
+	for _, r := range [][2]rune{{0x0, 0x1f}, {0x7f, 0x9f}, {0x2028, 0x2029}, {0x61c, 0x61c}, {0x200e, 0x200f}, {0x202a, 0x202e}, {0x2066, 0x2069}} {
+		for c := r[0]; c <= r[1]; c++ {
+			held.WriteRune(c)
+			switch c {
+			case '\t':
+				escaped.WriteString(`\t`)
+			case '\n':
+				escaped.WriteString(`\n`)
+			case '\r':
+				escaped.WriteString(`\r`)
+			default:
+				fmt.Fprintf(&escaped, `\u{%x}`, c)
+			}
+		}
+	}
+	held.WriteString(`\`)
+	escaped.WriteString(`\\`)
+	neighbours := " ~\u00a0\u061b\u061d\u200d\u2010\u2027\u202f\u2065\u206a"
+	raw := held.String() + neighbours + ":"
 	err := raoh.Invalid(
-		raoh.NewIssue("c").WithMessage(held).At(raoh.PathOf(held)),
+		raoh.NewIssue("c").WithMessage(raw).At(raoh.PathOf(raw)),
 		raoh.NewIssue("c").WithMessage("at the root").At(raoh.PathOf()),
 		raoh.NewIssue("c").WithMessage("at the member named by the empty string").At(raoh.PathOf("")),
 	)
-	escaped := `\u{0}\t\n\r\u{1b}\u{7f}\u{85}\u{9b}\u{2028}\u{2029}\u{202e}\\` + "\U0001F642"
-	want := "/" + escaped + `\u{3a}: ` + escaped + ":\n" +
+	want := "/" + escaped.String() + strings.ReplaceAll(neighbours, "~", "~0") + `\u{3a}: ` +
+		escaped.String() + neighbours + ":\n" +
 		"(root): at the root\n" +
 		"/: at the member named by the empty string"
 	if got := err.Error(); got != want {
 		t.Errorf("%q, want %q", got, want)
+	}
+	var issues *raoh.Issues
+	if !errors.As(err, &issues) {
+		t.Fatal(err)
+	}
+	first := issues.All()[0]
+	if first.Message(raoh.English) != raw || !first.Path().Equal(raoh.PathOf(raw)) {
+		t.Errorf("%q at %q", first.Message(raoh.English), first.Path())
 	}
 }

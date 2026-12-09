@@ -218,17 +218,20 @@ func (i Issue) Message(r Resolver) string {
 // its English message. The path's text is "(root)" for the root and the JSON
 // Pointer elsewhere. Both texts can hold text from the input, such as the name
 // of an unknown member, and are written with the escapes of escapeForLog, so
-// no input makes the line read as two, moves the colon that ends the path, or
-// reorders what a viewer shows.
+// no input makes the line read as two or moves the colon that ends the path.
+// The escapes keep the logical text, the characters a program reads from the
+// line, not what a viewer shows: a viewer still orders right-to-left letters
+// by their own direction.
 func (i Issue) String() string {
 	return i.Path().logText("(root)") + ": " + escapeForLog(i.Message(English), false)
 }
 
 // escapeForLog writes s for a line of a log. A backslash is written as two;
 // a tab, line feed and carriage return as \t, \n and \r; every other C0 and
-// C1 control, U+2028, U+2029 and the characters that set the order of the
-// Unicode Bidirectional Algorithm as \u{hex} of the code point, lowercase and
-// without leading zeros; and, in a path's text, a colon as \u{3a}. Every
+// C1 control, U+2028, U+2029 and the controls of the Unicode Bidirectional
+// Algorithm, so that the input cannot change the order with characters nobody
+// sees, as \u{hex} of the code point, lowercase and without leading zeros;
+// and, in a path's text, a colon as \u{3a}. Every
 // other character is written as it is: the list is fixed and does not follow
 // the version of Unicode.
 func escapeForLog(s string, path bool) string {
