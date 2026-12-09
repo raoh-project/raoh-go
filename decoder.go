@@ -195,6 +195,10 @@ func NewDecoderWithPath[I, T any](f func(in I, at Path) (T, error)) Decoder[I, T
 // the input was invalid, so errors.AsType[*raoh.Issues] tells invalid input
 // from a failure of the program. A failure of the program is returned as the
 // function that produced it returned it, unless issues were mixed into it.
+//
+// Each call is a run of its own. A run that would go deeper than 128 [Lazy]
+// decoders stops, and Decode returns an [*EvaluationLimitExceededError], which
+// holds no issues and says nothing about whether the input conforms.
 func (d Decoder[I, T]) Decode(in I) (T, error) {
 	d.requireRun("Decoder.Decode")
 	o := d.run(in, Path{})
@@ -351,15 +355,15 @@ func (d Decoder[I, T]) DefaultFunc(f func() T) Decoder[I, T] {
 }
 
 // Fallback returns a decoder that gives v whatever issues d reports. A failure
-// of the program is still returned.
+// of the program, or a run stopped by [Lazy], is still returned.
 func (d Decoder[I, T]) Fallback(v T) Decoder[I, T] {
 	d.requireRun("Decoder.Fallback")
 	return d.FallbackFunc(func(Issues) T { return v })
 }
 
 // FallbackFunc is Fallback with the value computed by f from the issues d
-// reported, at their paths in the whole input. A failure of the program is
-// still returned.
+// reported, at their paths in the whole input. A failure of the program, or a
+// run stopped by [Lazy], is still returned.
 func (d Decoder[I, T]) FallbackFunc(f func(Issues) T) Decoder[I, T] {
 	d.requireRun("Decoder.FallbackFunc")
 	requireArgument(f != nil, "Decoder.FallbackFunc", "f")
@@ -398,10 +402,28 @@ func Nullable[T any](d DecoderOf[T]) Decoder[any, *T] {
 //			Field("children", raoh.List(raoh.Lazy(category))),
 //		).Map(NewCategory)
 //	}
+//
+// A run goes at most 128 Lazy decoders deep, counted along the chain of calls
+// that reached it; the depth one field, element or alternative reaches is not
+// carried to the next. A run that would enter the 129th stops there without
+// calling f, and Decode returns an [*EvaluationLimitExceededError] with the
+// limit and the path of that Lazy. The stop is not an issue: Fallback does not
+// replace it and OneOf does not try another alternative.
+//
+// The limit bounds recursion through Lazy. It does not promise that every
+// decoder fits on the stack, and a function of the caller's ends or not on its
+// own terms. A function that calls Decode starts a run of its own, with its own
+// limit; recursion across such runs is not counted, and bounding it is the
+// caller's to do.
 func Lazy[T any](f func() Decoder[any, T]) Decoder[any, T] {
 	requireArgument(f != nil, "Lazy", "f")
 	return Decoder[any, T]{func(in any, at Path) outcome[T] {
-		return f().run(in, at)
+		// Entered before f is called, so a run past the limit never calls it.
+		inside, stop := at.enterLazy()
+		if stop != nil {
+			return outcome[T]{err: stop}
+		}
+		return f().run(in, inside)
 	}}
 }
 
@@ -411,7 +433,8 @@ func Lazy[T any](f func() Decoder[any, T]) Decoder[any, T] {
 // [{"candidate": index, "issues": [...]}]. The candidates' issues are kept as
 // issues: Render writes their messages in the language it writes the
 // one_of_failed in, a custom message among them included, and Rebase moves
-// them with it.
+// them with it. A failure of the program, or a run stopped by [Lazy], in one
+// alternative is returned at once, and the next is not tried.
 func OneOf[T any](alternatives ...DecoderOf[T]) Decoder[any, T] {
 	ds := make([]Decoder[any, T], len(alternatives))
 	for i, a := range alternatives {
