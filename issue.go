@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"unicode"
 )
 
 // Issue is one problem found in the input: where it is, what kind it is, and
@@ -214,17 +213,30 @@ func (i Issue) Message(r Resolver) string {
 	return r.Resolve(i)
 }
 
-// String returns the path and the English message, for a log. The path and
-// the message may hold text from the input, such as the name of an unknown
-// member, so a character that is not graphic, such as a newline, is written as
-// a Go escape, and a backslash as two: no input can make the text read as
-// more than one issue.
+// String returns the issue as one line of a log, as the Raoh Specification's
+// "Issues in a log" writes it: the text of its path, ": ", and the text of
+// its English message. The path's text is "(root)" for the root and the JSON
+// Pointer elsewhere. Both texts can hold text from the input, such as the name
+// of an unknown member, and are written with the escapes of escapeForLog, so
+// no input makes the line read as two or moves the colon that ends the path.
+// The escapes keep the logical text, the characters a program reads from the
+// line, not what a viewer shows: a viewer still orders right-to-left letters
+// by their own direction.
 func (i Issue) String() string {
-	return i.Path().logText("(root)") + ": " + escapeForLog(i.Message(English))
+	return i.Path().logText("(root)") + ": " + escapeForLog(i.Message(English), false)
 }
 
-func escapeForLog(s string) string {
-	if !strings.ContainsFunc(s, func(r rune) bool { return r == '\\' || !unicode.IsGraphic(r) }) {
+// escapeForLog writes s for a line of a log. A backslash is written as two;
+// a tab, line feed and carriage return as \t, \n and \r; every other C0 and
+// C1 control, U+2028, U+2029 and the characters of the Unicode property
+// Bidi_Control, so that the input cannot embed, override or isolate a
+// direction or place a directional mark, as \u{hex} of the code point,
+// lowercase and without leading zeros; and, in a path's text, a colon as
+// \u{3a}. Every other character is written as it is, and keeps its own
+// direction whether it is seen or not: the list is fixed and does not follow
+// the version of Unicode.
+func escapeForLog(s string, path bool) string {
+	if !strings.ContainsFunc(s, func(r rune) bool { return escapedInLog(r, path) }) {
 		return s
 	}
 	var b strings.Builder
@@ -232,13 +244,36 @@ func escapeForLog(s string) string {
 		switch {
 		case r == '\\':
 			b.WriteString(`\\`)
-		case unicode.IsGraphic(r):
-			b.WriteRune(r)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case escapedInLog(r, path):
+			b.WriteString(`\u{`)
+			b.WriteString(strconv.FormatInt(int64(r), 16))
+			b.WriteByte('}')
 		default:
-			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+			b.WriteRune(r)
 		}
 	}
 	return b.String()
+}
+
+// escapedInLog reports whether escapeForLog writes r as an escape.
+func escapedInLog(r rune, path bool) bool {
+	switch {
+	case r == '\\', r <= 0x1f, 0x7f <= r && r <= 0x9f:
+		return true
+	case r == 0x2028, r == 0x2029:
+		return true
+	case r == 0x061c, r == 0x200e, r == 0x200f, 0x202a <= r && r <= 0x202e, 0x2066 <= r && r <= 0x2069:
+		return true
+	case r == ':':
+		return path
+	}
+	return false
 }
 
 // Issues is every problem a decode found, in the order it found them. A
@@ -291,7 +326,8 @@ func (is Issues) Len() int { return len(is.items) }
 // All returns a copy of the issues in the order they were found.
 func (is Issues) All() []Issue { return slices.Clone(is.items) }
 
-// Error writes each issue as its path and English message, one per line.
+// Error writes each issue as [Issue.String] does, a line each, in their
+// order, separated by a line feed.
 func (is *Issues) Error() string {
 	lines := make([]string, len(is.items))
 	for n, i := range is.items {

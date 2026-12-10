@@ -106,9 +106,9 @@ func TestALazyThatIsItsOwnDecoderStops(t *testing.T) {
 	}
 
 	// The message writes a member name as Issue.String does; Path keeps it as it is.
-	_, err = raoh.Dict(self).Decode(map[string]any{"a\nb\\c": "x"})
+	_, err = raoh.Dict(self).Decode(map[string]any{"a\nb\\c:": "x"})
 	stop = stopIn(t, err)
-	if !stop.Path().Equal(raoh.PathOf("a\nb\\c")) || stop.Error() != `raoh: a run would go deeper than 128 lazy decoders at /a\nb\\c` {
+	if !stop.Path().Equal(raoh.PathOf("a\nb\\c:")) || stop.Error() != `raoh: a run would go deeper than 128 lazy decoders at /a\nb\\c\u{3a}` {
 		t.Fatal(stop.Path(), stop.Error())
 	}
 }

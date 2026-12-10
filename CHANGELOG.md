@@ -95,6 +95,20 @@ are strings or integers and so all unequal: a NaN key no longer makes a message 
 `JSONObject` that `AsObject` makes of a map holds the members of the map at that moment in a map
 of its own, so a member added to the map later is neither among its names nor among its members.
 
+An issue written for a log, by `Issue.String` and `Issues.Error`, and the path in the message of
+an `EvaluationLimitExceededError` follow the Raoh Specification's "Issues in a log", so every
+implementation writes the same line. A path's text and a message's text escape a backslash as
+`\\`; a tab, line feed and carriage return as `\t`, `\n` and `\r`; every other C0 and C1 control,
+U+2028, U+2029 and the controls of the Unicode Bidirectional Algorithm (U+061C, U+200E, U+200F,
+U+202A to U+202E, U+2066 to U+2069) as `\u{hex}`, such as `\u{0}` and `\u{202e}`; and, in a
+path's text, a colon as `\u{3a}`, so the first colon of a line ends the path. Every other character
+is written as it is. The escapes keep the logical text, the characters a program reads from the
+line, not what a viewer shows: the characters of the Unicode property Bidi_Control are escaped so
+that the input cannot embed, override or isolate a direction or place a directional mark, and every
+other character keeps its own direction, so a viewer still orders right-to-left letters, and a
+character that shows nothing such as U+3164, by their own. These escapes used to be Go's, `\x00` and `\u2028`, for every character that
+is not graphic, a set that grew with the version of Unicode Go has.
+
 ## 0.9.0
 
 The first release. The decoders follow the Raoh Specification 0.9, and `scripts/conformance.sh`
