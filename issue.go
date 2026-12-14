@@ -16,6 +16,12 @@ import (
 // what a program reads; the sentence a person reads is written from them by a
 // [Resolver] such as [English] or [Japanese]. A message given with
 // [Issue.WithMessage] replaces that sentence in every language.
+//
+// An issue's metadata is one map of entries, and every reader of it reads that
+// map: [Issue.Meta], [Issues.Render] and the {name} placeholders of a message.
+// The candidates of a one_of_failed are one entry of it, held as issues and
+// written when the metadata is read, and [Issue.WithMeta] replaces them as it
+// replaces any entry.
 type Issue struct {
 	// at is where the issue is, without the state of the run the path it was
 	// given carried, so an issue carries nothing of one run into another.
@@ -32,19 +38,43 @@ type Issue struct {
 	// Issues.published, which drops it, so an issue a caller holds or returns
 	// never has it.
 	byStrict bool
-	// candidates is what each alternative of a OneOf reported, for
-	// one_of_failed: kept as issues, so that they are written in the language
-	// the issue is and move with it, and put in meta.candidates only when the
-	// issue is written. A pointer, nil for every other issue, so that an issue
-	// is no larger for what only one_of_failed holds.
-	candidates *[]candidate
 }
+
+// candidates is what each alternative of a OneOf reported, as a one_of_failed
+// holds it in its metadata: kept as issues, so that they are written in the
+// language the metadata is read in and move with the issue that holds them.
+// Only OneOf makes one, and only metaIn and heldEntry read it.
+type candidates []candidate
 
 // candidate is the issues one alternative of a OneOf reported, and its place
 // among them.
 type candidate struct {
 	index  int
 	issues Issues
+}
+
+// written is cs as the metadata of the issue that holds them reads, with their
+// messages written by r: [{"candidate": index, "issues": [...]}], each issue
+// in the form Render gives it.
+func (cs candidates) written(r Resolver) []any {
+	out := make([]any, len(cs))
+	for n, c := range cs {
+		issues := make([]any, c.issues.Len())
+		for k, ri := range c.issues.Render(r) {
+			issues[k] = map[string]any{"path": ri.Path, "code": ri.Code, "message": ri.Message, "meta": ri.Meta}
+		}
+		out[n] = map[string]any{"candidate": c.index, "issues": issues}
+	}
+	return out
+}
+
+// rebased is cs with each path read as relative to prefix.
+func (cs candidates) rebased(prefix Path) candidates {
+	out := make(candidates, len(cs))
+	for n, c := range cs {
+		out[n] = candidate{c.index, c.issues.Rebase(prefix)}
+	}
+	return out
 }
 
 // NewIssue returns an issue with code at the root, with the code as its
@@ -92,10 +122,28 @@ func (i Issue) WithMeta(key string, value any) Issue {
 	return i.withHeld(requireText(key, "a metadata key"), metaValue(value))
 }
 
-// heldMeta is the value i holds under name, as it holds it.
-func (i Issue) heldMeta(name string) (held, bool) {
-	v, ok := i.meta[name]
-	return held{v}, ok
+// entriesIn gives the entries of i's metadata by name, as a message reads them,
+// the candidates of a one_of_failed written by r.
+func (i Issue) entriesIn(r Resolver) func(string) (held, bool) {
+	return func(name string) (held, bool) {
+		v, ok := i.meta[name]
+		if !ok {
+			return held{}, false
+		}
+		e, _ := readEntry(v, r)
+		return held{e}, true
+	}
+}
+
+// readEntry is v, a value under a key of an issue's metadata, as every reader
+// of the metadata reads it: the candidates of a one_of_failed written by r,
+// made for this read, and any other value as the issue holds it, which fresh
+// says is not so: a reader that hands it out copies it.
+func readEntry(v any, r Resolver) (value any, fresh bool) {
+	if cs, ok := v.(candidates); ok {
+		return cs.written(r), true
+	}
+	return v, false
 }
 
 // withHeld returns i with h under key, as it is.
@@ -151,12 +199,10 @@ func (i Issue) At(p Path) Issue {
 // where prefix is is kept, as At keeps it.
 func (i Issue) Rebase(prefix Path) Issue {
 	i.at = prefix.Append(i.Path()).node
-	if i.candidates != nil {
-		moved := make([]candidate, len(*i.candidates))
-		for n, c := range *i.candidates {
-			moved[n] = candidate{c.index, c.issues.Rebase(prefix)}
+	for k, v := range i.meta {
+		if cs, ok := v.(candidates); ok {
+			i = i.withHeld(k, held{cs.rebased(prefix)})
 		}
-		i.candidates = &moved
 	}
 	return i
 }
@@ -180,22 +226,16 @@ func (i Issue) MessageKey() string { return i.messageKey }
 // writes them in the language it is given.
 func (i Issue) Meta() map[string]any { return i.metaIn(English) }
 
-// metaIn is Meta with the candidates of a one_of_failed written by r.
+// metaIn is Meta with the candidates of a one_of_failed written by r: each
+// entry as readEntry reads it, and a copy of what the issue holds.
 func (i Issue) metaIn(r Resolver) map[string]any {
-	m := heldMeta(i.meta)
-	if m == nil {
-		m = map[string]any{}
-	}
-	if i.candidates != nil {
-		written := make([]any, len(*i.candidates))
-		for n, c := range *i.candidates {
-			issues := make([]any, c.issues.Len())
-			for k, ri := range c.issues.Render(r) {
-				issues[k] = map[string]any{"path": ri.Path, "code": ri.Code, "message": ri.Message, "meta": ri.Meta}
-			}
-			written[n] = map[string]any{"candidate": c.index, "issues": issues}
+	m := make(map[string]any, len(i.meta))
+	for k, v := range i.meta {
+		e, fresh := readEntry(v, r)
+		if !fresh {
+			e = metaValue(e).value
 		}
-		m["candidates"] = written
+		m[k] = e
 	}
 	return m
 }

@@ -109,6 +109,14 @@ other character keeps its own direction, so a viewer still orders right-to-left 
 character that shows nothing such as U+3164, by their own. These escapes used to be Go's, `\x00` and `\u2028`, for every character that
 is not graphic, a set that grew with the version of Unicode Go has.
 
+The `candidates` of a `one_of_failed` are an entry of its metadata like any other, and the message
+reads the same entries `Meta` and `Render` give. A template's `{candidates}` is filled with the
+candidates as `Meta` writes them, in the language of the catalogue that writes the message; it used
+to find no entry, so a catalogue passed the template over. `WithMeta("candidates", x)` on a
+`one_of_failed` replaces the candidates: `Meta`, `Render` and the message all give `x`, where
+`Meta` and `Render` used to give the candidates and only the message `x`, as Raoh for Java, PHP and
+TypeScript do.
+
 ## 0.9.0
 
 The first release. The decoders follow the Raoh Specification 0.9, and `scripts/conformance.sh`

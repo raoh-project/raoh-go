@@ -225,6 +225,25 @@ func TestTheCandidatesOfOneOfAreIssues(t *testing.T) {
 	}
 }
 
+// The candidates of a one_of_failed are an entry of its metadata like any other: a template's
+// {candidates} is filled from the entry Meta gives, and an entry the program puts there with
+// WithMeta is the one Meta and the message both read.
+func TestTheCandidatesOfOneOfAreOneEntryOfItsMetadata(t *testing.T) {
+	_, issues := decodeJSON(t, raoh.OneOf[any](raoh.Int().Map(func(v int) any { return v })), `true`)
+	if len(issues) != 1 || issues[0].Code() != raoh.CodeOneOfFailed {
+		t.Fatalf("%v", issues)
+	}
+	messages := raoh.English.WithOverrides(map[string]string{raoh.CodeOneOfFailed: "{candidates}"})
+	for _, i := range []raoh.Issue{issues[0], issues[0].WithMeta("candidates", "x")} {
+		if got, want := i.Message(messages), raoh.Interpolate("{candidates}", i.Meta()); got != want {
+			t.Errorf("the message is %q, and the metadata writes %q", got, want)
+		}
+	}
+	if got := issues[0].WithMeta("candidates", "x").Meta()["candidates"]; got != "x" {
+		t.Errorf("the candidates the program put are %v", got)
+	}
+}
+
 func mustIssues(t *testing.T, issues []raoh.Issue) raoh.Issues {
 	t.Helper()
 	err := raoh.Invalid(issues...)
