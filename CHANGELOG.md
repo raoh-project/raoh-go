@@ -4,7 +4,7 @@ The major and minor version are the version of the Raoh Specification the module
 patch part is the module's own. A section's heading is the version alone; the release on GitHub
 gives its date.
 
-## Unreleased
+## 0.9.1
 
 `Range` of an integer or decimal decoder panics when `min` is above `max`, as `Range` of a float
 decoder and `Between` already did. `Range(10, 1)` built a decoder that refused every value, which the
