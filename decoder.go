@@ -443,8 +443,9 @@ func Lazy[T any](f func() Decoder[any, T]) Decoder[any, T] {
 // issues of each alternative in meta.candidates, as
 // [{"candidate": index, "issues": [...]}]. The candidates' issues are kept as
 // issues: Render writes their messages in the language it writes the
-// one_of_failed in, a custom message among them included, and Rebase moves
-// them with it. A failure of the program, or a run stopped by [Lazy], in one
+// one_of_failed in, a custom message among them included, a template's
+// {candidates} writes <issues of n candidates>, and Rebase moves them with it.
+// A failure of the program, or a run stopped by [Lazy], in one
 // alternative is returned at once, and the next is not tried.
 func OneOf[T any](alternatives ...DecoderOf[T]) Decoder[any, T] {
 	ds := make([]Decoder[any, T], len(alternatives))
@@ -452,16 +453,14 @@ func OneOf[T any](alternatives ...DecoderOf[T]) Decoder[any, T] {
 		ds[i] = decoderOf(a, "OneOf", "each alternative")
 	}
 	return Decoder[any, T]{func(in any, at Path) outcome[T] {
-		candidates := make([]candidate, 0, len(ds))
+		failures := make(candidates, 0, len(ds))
 		for n, d := range ds {
 			o := d.run(in, at)
 			if !o.failed() || o.err != nil {
 				return o
 			}
-			candidates = append(candidates, candidate{n, o.issues})
+			failures = append(failures, candidate{n, o.issues})
 		}
-		failed := NewIssue(CodeOneOfFailed).At(at)
-		failed.candidates = &candidates
-		return invalid[T](failed)
+		return invalid[T](NewIssue(CodeOneOfFailed).withHeld("candidates", held{failures}).At(at))
 	}}
 }

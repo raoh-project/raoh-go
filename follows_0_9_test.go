@@ -225,6 +225,57 @@ func TestTheCandidatesOfOneOfAreIssues(t *testing.T) {
 	}
 }
 
+// The candidates of a one_of_failed are an entry of its metadata like any other: a template's
+// {candidates} writes the entry Meta gives as <issues of n candidates>, as Raoh for Java does, and
+// an entry the program puts there with WithMeta is the one Meta, Render, Rebase and the message all
+// read.
+func TestTheCandidatesOfOneOfAreOneEntryOfItsMetadata(t *testing.T) {
+	_, issues := decodeJSON(t, raoh.OneOf[any](raoh.Int().Map(func(v int) any { return v })), `true`)
+	if len(issues) != 1 || issues[0].Code() != raoh.CodeOneOfFailed {
+		t.Fatalf("%v", issues)
+	}
+	messages := raoh.English.WithOverrides(map[string]string{raoh.CodeOneOfFailed: "{candidates}"})
+	if got := issues[0].Message(messages); got != "<issues of 1 candidates>" {
+		t.Errorf("the message is %q", got)
+	}
+	put := issues[0].WithMeta("candidates", "x")
+	if got := put.Message(messages); got != "x" {
+		t.Errorf("the message of the candidates the program put is %q", got)
+	}
+	if got := put.Meta()["candidates"]; got != "x" {
+		t.Errorf("the candidates the program put are %v", got)
+	}
+	moved := mustIssues(t, []raoh.Issue{put}).Rebase(raoh.PathOf("a")).Render(raoh.Japanese)[0]
+	if got := moved.Meta["candidates"]; got != "x" {
+		t.Errorf("the candidates the program put are %v after Rebase", got)
+	}
+}
+
+// A message of nested OneOfs writes no message of the issues their candidates hold, so it stays
+// one line however deep the OneOfs nest, where writing them took time in two to the power of the
+// depth, and Render writes the message of each issue once.
+func TestNestedOneOfsWriteEachMessageOnce(t *testing.T) {
+	const depth = 20
+	d := raoh.OneOf[any](raoh.Int().Map(func(v int) any { return v }))
+	for range depth - 1 {
+		d = raoh.OneOf[any](d)
+	}
+	_, issues := decodeJSON(t, d, `true`)
+	messages := raoh.English.WithOverrides(map[string]string{raoh.CodeOneOfFailed: "{candidates}"})
+	calls := 0
+	counted := raoh.ResolverFunc(func(i raoh.Issue) string {
+		calls++
+		return messages.Resolve(i)
+	})
+	rendered := mustIssues(t, issues).Render(counted)
+	if want := depth + 1; calls != want {
+		t.Errorf("Render wrote %d messages of %d issues", calls, want)
+	}
+	if got := rendered[0].Message; got != "<issues of 1 candidates>" {
+		t.Errorf("the message is %q", got)
+	}
+}
+
 func mustIssues(t *testing.T, issues []raoh.Issue) raoh.Issues {
 	t.Helper()
 	err := raoh.Invalid(issues...)

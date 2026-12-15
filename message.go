@@ -35,8 +35,9 @@ func (f ResolverFunc) Resolve(i Issue) string { return f(i) }
 // then by its code, and only when neither gives a sentence in the next layer
 // down. So a layer that translates just invalid_format wins over a refined key
 // such as invalid_format.email in the layer beneath it. A template's {name}
-// placeholders are filled from the issue's metadata; a template naming an entry
-// the metadata lacks is passed over. When no template fits, the sentence is
+// placeholders are filled from the issue's metadata, the entries [Issue.Meta]
+// gives, the candidates of a one_of_failed written <issues of n candidates>; a
+// template naming an entry the metadata lacks is passed over. When no template fits, the sentence is
 // "validation failed: <code>".
 //
 // A Messages is not changed once made; the methods that add to it return a new
@@ -155,7 +156,7 @@ func (m *Messages) Resolve(i Issue) string {
 	for l := m; l != nil; l = l.parent {
 		for _, key := range []string{i.messageKey, i.code} {
 			if t, ok := l.templates[key]; ok {
-				if s, ok := interpolate(t, i.heldMeta, true); ok {
+				if s, ok := interpolate(t, i.entry, true); ok {
 					return s
 				}
 			}
@@ -310,6 +311,10 @@ func (f *messageForm) write(v any) string {
 		return x.String()
 	case time.Time:
 		return x.String()
+	case candidates:
+		// Written whole, the candidates would write each issue they hold, and
+		// the candidates those hold in turn.
+		return "<issues of " + strconv.Itoa(len(x)) + " candidates>"
 	}
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {

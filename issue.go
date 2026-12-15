@@ -16,6 +16,14 @@ import (
 // what a program reads; the sentence a person reads is written from them by a
 // [Resolver] such as [English] or [Japanese]. A message given with
 // [Issue.WithMessage] replaces that sentence in every language.
+//
+// An issue's metadata is one map of entries, and every reader of it reads that
+// map: [Issue.Meta], [Issues.Render] and the {name} placeholders of a message.
+// The candidates of a one_of_failed are one entry of it, held as issues, and
+// [Issue.WithMeta] replaces them as it replaces any entry. Meta and Render
+// write each candidate's issues with their messages; a message writes the
+// entry as <issues of n candidates>, as Raoh for Java does, and writes no
+// message of the issues it holds.
 type Issue struct {
 	// at is where the issue is, without the state of the run the path it was
 	// given carried, so an issue carries nothing of one run into another.
@@ -32,19 +40,44 @@ type Issue struct {
 	// Issues.published, which drops it, so an issue a caller holds or returns
 	// never has it.
 	byStrict bool
-	// candidates is what each alternative of a OneOf reported, for
-	// one_of_failed: kept as issues, so that they are written in the language
-	// the issue is and move with it, and put in meta.candidates only when the
-	// issue is written. A pointer, nil for every other issue, so that an issue
-	// is no larger for what only one_of_failed holds.
-	candidates *[]candidate
 }
+
+// candidates is what each alternative of a OneOf reported, as a one_of_failed
+// holds it in its metadata: kept as issues, so that they are written in the
+// language the metadata is read in and move with the issue that holds them.
+// Only OneOf makes one; metaIn writes it, Rebase moves it, and a message
+// writes it as display does.
+type candidates []candidate
 
 // candidate is the issues one alternative of a OneOf reported, and its place
 // among them.
 type candidate struct {
 	index  int
 	issues Issues
+}
+
+// written is cs as the metadata of the issue that holds them reads, with their
+// messages written by r: [{"candidate": index, "issues": [...]}], each issue
+// in the form Render gives it.
+func (cs candidates) written(r Resolver) []any {
+	out := make([]any, len(cs))
+	for n, c := range cs {
+		issues := make([]any, c.issues.Len())
+		for k, ri := range c.issues.Render(r) {
+			issues[k] = map[string]any{"path": ri.Path, "code": ri.Code, "message": ri.Message, "meta": ri.Meta}
+		}
+		out[n] = map[string]any{"candidate": c.index, "issues": issues}
+	}
+	return out
+}
+
+// rebased is cs with each path read as relative to prefix.
+func (cs candidates) rebased(prefix Path) candidates {
+	out := make(candidates, len(cs))
+	for n, c := range cs {
+		out[n] = candidate{c.index, c.issues.Rebase(prefix)}
+	}
+	return out
 }
 
 // NewIssue returns an issue with code at the root, with the code as its
@@ -92,8 +125,9 @@ func (i Issue) WithMeta(key string, value any) Issue {
 	return i.withHeld(requireText(key, "a metadata key"), metaValue(value))
 }
 
-// heldMeta is the value i holds under name, as it holds it.
-func (i Issue) heldMeta(name string) (held, bool) {
+// entry gives the entries of i's metadata by name as the issue holds them,
+// which is what a message writes.
+func (i Issue) entry(name string) (held, bool) {
 	v, ok := i.meta[name]
 	return held{v}, ok
 }
@@ -151,12 +185,10 @@ func (i Issue) At(p Path) Issue {
 // where prefix is is kept, as At keeps it.
 func (i Issue) Rebase(prefix Path) Issue {
 	i.at = prefix.Append(i.Path()).node
-	if i.candidates != nil {
-		moved := make([]candidate, len(*i.candidates))
-		for n, c := range *i.candidates {
-			moved[n] = candidate{c.index, c.issues.Rebase(prefix)}
+	for k, v := range i.meta {
+		if cs, ok := v.(candidates); ok {
+			i = i.withHeld(k, held{cs.rebased(prefix)})
 		}
-		i.candidates = &moved
 	}
 	return i
 }
@@ -180,22 +212,16 @@ func (i Issue) MessageKey() string { return i.messageKey }
 // writes them in the language it is given.
 func (i Issue) Meta() map[string]any { return i.metaIn(English) }
 
-// metaIn is Meta with the candidates of a one_of_failed written by r.
+// metaIn is Meta with the candidates of a one_of_failed written by r, and a
+// copy of every other entry the issue holds.
 func (i Issue) metaIn(r Resolver) map[string]any {
-	m := heldMeta(i.meta)
-	if m == nil {
-		m = map[string]any{}
-	}
-	if i.candidates != nil {
-		written := make([]any, len(*i.candidates))
-		for n, c := range *i.candidates {
-			issues := make([]any, c.issues.Len())
-			for k, ri := range c.issues.Render(r) {
-				issues[k] = map[string]any{"path": ri.Path, "code": ri.Code, "message": ri.Message, "meta": ri.Meta}
-			}
-			written[n] = map[string]any{"candidate": c.index, "issues": issues}
+	m := make(map[string]any, len(i.meta))
+	for k, v := range i.meta {
+		if cs, ok := v.(candidates); ok {
+			m[k] = cs.written(r)
+		} else {
+			m[k] = metaValue(v).value
 		}
-		m["candidates"] = written
 	}
 	return m
 }
