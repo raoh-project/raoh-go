@@ -57,3 +57,32 @@ func TestKeyComparesEachPartAsTheValueModelDoes(t *testing.T) {
 		t.Error("a float alone")
 	}
 }
+
+type (
+	stamp   time.Time
+	celsius float64
+	ratio   float32
+	wave    complex64
+)
+
+// A named type is keyed by what it is made of, not by its name: one over
+// time.Time as a time, alone, in an array and in a struct, and one over a
+// float or complex number as that number.
+func TestKeyComparesANamedTypeAsTheTypeItIsMadeOf(t *testing.T) {
+	type held struct {
+		at [1]stamp
+	}
+	at := func(zone *time.Location) time.Time { return time.Date(2020, 1, 1, 0, 0, 0, 0, zone) }
+	a, b := at(time.FixedZone("", 5400)), at(time.FixedZone("", 5400))
+	if !same(stamp(a), stamp(b)) || !same(held{[1]stamp{stamp(a)}}, held{[1]stamp{stamp(b)}}) {
+		t.Error("the same offset in another zone")
+	}
+	if same(stamp(a), stamp(a.UTC())) {
+		t.Error("the same instant at another offset")
+	}
+	if !same(celsius(math.NaN()), celsius(otherNaN)) || same(celsius(0), celsius(negZero)) ||
+		!same(ratio(math.NaN()), ratio(otherNaN)) || same(ratio(0), ratio(negZero)) ||
+		!same(wave(complex(0, math.NaN())), wave(complex(0, otherNaN))) {
+		t.Error("a named number")
+	}
+}

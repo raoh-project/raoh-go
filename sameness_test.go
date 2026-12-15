@@ -103,6 +103,7 @@ func TestListOperationsCompareOffsetDateTimesAsTheValueModelDoes(t *testing.T) {
 		want []string
 	}{
 		{"Unique of one value twice", list.Unique(), []any{"2020-01-01T00:00+05:30", "2020-01-01T00:00+05:30"}, []string{raoh.CodeDuplicateElement}},
+		{"Unique of Z and +00:00", list.Unique(), []any{"2020-01-01T00:00Z", "2020-01-01T00:00+00:00"}, []string{raoh.CodeDuplicateElement}},
 		{"Unique of one instant at two offsets", list.Unique(), []any{"2020-01-01T00:00+01:00", "2019-12-31T23:00Z"}, nil},
 		{"Contains", list.Contains(at), []any{"2020-01-01T00:00+01:00"}, nil},
 		{"Contains of the instant at another offset", list.Contains(at), []any{"2019-12-31T23:00Z"}, []string{raoh.CodeMissingElement}},

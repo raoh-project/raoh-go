@@ -177,8 +177,8 @@ func requireNotNil[T any](v T, name string) {
 // which differs from == on floats and times: -0 and +0 are different, every
 // NaN is the same as every other, and a time.Time is the same as another with
 // the same instant and offset, whatever *time.Location holds the offset. A
-// float, complex number or time.Time in an array or struct is compared so
-// too; a pointer is compared by its address.
+// type defined from one of these, such as type Stamp time.Time, and one in an
+// array or struct are compared so too; a pointer is compared by its address.
 //
 // It panics, when the decoder is built, if T holds an interface anywhere, such
 // as any: comparing two interface values panics when they hold slices or maps,

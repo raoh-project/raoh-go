@@ -6,7 +6,9 @@
 // two values and every NaN one. It compares a time.Time by its *time.Location,
 // where the value model compares an offset date-time by its date, time and
 // offset, so two times written with the same offset are different under ==
-// when each was read into a zone of its own. Every place that compares values,
+// when each was read into a zone of its own: time.FixedZone("", offset)
+// shares one location only for whole hours from -12 to +14, and time.UTC is
+// not the location FixedZone gives for the offset 0. Every place that compares values,
 // or keeps them in a map, goes through Key, so that no place compares them
 // with == on its own. The one exception is ToSet, whose result is a Go map
 // keyed by the values themselves, a divergence the conformance declaration
@@ -37,8 +39,9 @@ type timeKey struct {
 // the same. T must hold no interface, as hashable.Type requires; the key of a
 // pointer or channel is the address, as == compares them.
 //
-// A type that holds no float, complex number or time.Time anywhere outside a
-// pointer is its own key.
+// A type is keyed by what it is made of, not by its name: a type defined from
+// a float, a complex number or time.Time is keyed as that type is. A type that
+// holds none of them anywhere outside a pointer is its own key.
 func Key[T any]() func(T) any {
 	t := reflect.TypeFor[T]()
 	if !differs(t) {
@@ -50,9 +53,14 @@ func Key[T any]() func(T) any {
 
 var timeType = reflect.TypeFor[time.Time]()
 
+// isTime reports whether t is time.Time or a type defined from it, such as
+// type Stamp time.Time: a struct converts to time.Time only when its
+// underlying type is time.Time's, whose fields no other package can name.
+func isTime(t reflect.Type) bool { return t.Kind() == reflect.Struct && t.ConvertibleTo(timeType) }
+
 // differs reports whether == can differ from the value model on values of t.
 func differs(t reflect.Type) bool {
-	if t == timeType {
+	if isTime(t) {
 		return true
 	}
 	switch t.Kind() {
@@ -78,7 +86,8 @@ func keyOf(t reflect.Type) func(reflect.Value) any {
 		// exported.
 		return func(v reflect.Value) any { return reflect.NewAt(t, unsafe.Pointer(v.UnsafeAddr())).Elem().Interface() }
 	}
-	if t == timeType {
+	if isTime(t) {
+		// t has time.Time's underlying type, and so its layout.
 		return func(v reflect.Value) any {
 			at := *(*time.Time)(unsafe.Pointer(v.UnsafeAddr()))
 			_, offset := at.Zone()

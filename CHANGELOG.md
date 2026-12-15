@@ -122,11 +122,14 @@ TypeScript do.
 value model compares values, as the catalogue says they do, and package `encode`'s `EnumOf` finds
 a value's name so too. They used Go's `==`, which holds -0 and +0 equal and a NaN unequal to every
 NaN, so `Unique` reported `[0, -0]` as a duplicate and passed two NaNs, and `Contains(-0)` passed
-`[0]`. It also compares a `time.Time` by its `*time.Location`, so two offset date-times read from
-the same text at an offset of other than whole hours, such as `+05:30`, were not the same, and a
-`Contains` of a time in a zone of the program's found none. Now -0 and +0 are two values, every NaN
-is one, and a `time.Time` is the same as another with the same instant and offset; a float,
-complex number or time in an array or struct is compared so too. `ToSet` still gives a Go map,
+`[0]`. It also compares a `time.Time` by its `*time.Location`. An offset date-time is read into
+`time.FixedZone("", offset)`, which gives one shared location only for whole hours from -12 to
++14, so two offset date-times read from the same text at `+05:30` were not the same; `Z` is read
+as `time.UTC`, so `…Z` and `…+00:00` were not the same either; and a `Contains` of a time in a zone
+of the program's found none. Now -0 and +0 are two values, every NaN is one, and a `time.Time` is
+the same as another with the same instant and offset. A type defined from a float, a complex
+number or `time.Time`, such as `type Stamp time.Time`, is compared as that type is, and so is one
+in an array or struct. `ToSet` still gives a Go map,
 which compares its keys with `==`, as the divergence R001012 declares.
 
 ## 0.9.0
