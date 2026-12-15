@@ -3,6 +3,7 @@ package encode_test
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"reflect"
 	"strings"
@@ -173,6 +174,21 @@ func TestEnumOfUsesTheMapTheDecoderUses(t *testing.T) {
 	name := encode.EnumOf(colors).Encode(2)
 	if back, err := raoh.EnumOf(colors).Decode(name); name != "green" || err != nil || back != 2 {
 		t.Errorf("%q %v %v", name, back, err)
+	}
+}
+
+// EnumOf finds a value's name as the value model compares values: -0 and +0
+// are two values, and every NaN is one.
+func TestEnumOfFindsANameAsTheValueModelComparesValues(t *testing.T) {
+	negZero := math.Copysign(0, -1)
+	signs := encode.EnumOf(map[string]float64{"minus": negZero, "plus": 0, "none": math.NaN()})
+	for v, want := range map[float64]string{negZero: "minus", 0: "plus", math.Float64frombits(0x7ff8000000000001): "none"} {
+		if got := signs.Encode(v); got != want {
+			t.Errorf("%v: %q, want %q", v, got, want)
+		}
+	}
+	if !panics(func() { encode.EnumOf(map[string]float64{"a": math.NaN(), "b": math.NaN()}) }) {
+		t.Error("two names of NaN")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/raoh-project/raoh-go/internal/hashable"
+	"github.com/raoh-project/raoh-go/internal/samevalue"
 )
 
 // ListDecoder decodes an array into a []T.
@@ -89,7 +90,8 @@ func (l ListDecoder[T]) Size(n int) ListDecoder[T] {
 	return l.require(listSize[T]().exactly(n))
 }
 
-// Contains requires the list to hold element, compared with ==:
+// Contains requires the list to hold element, compared as the specification's
+// value model compares values, which [ListDecoder.Unique] describes:
 // missing_element with expected. It panics, when the decoder is built, if T
 // holds an interface anywhere, as Unique does, if element is nil, as Raoh
 // for Java refuses a null element, or if element is no value an issue's
@@ -98,13 +100,15 @@ func (l ListDecoder[T]) Contains(element T) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "Contains")
 	requireNotNil(element, "Contains")
 	expected := metaValueAs(element, "the element Contains requires")
-	return l.require(func(v []T) bool { return slices.ContainsFunc(v, func(e T) bool { return equal(e, element) }) },
+	key := samevalue.Key[T]()
+	want := key(element)
+	return l.require(func(v []T) bool { return slices.ContainsFunc(v, func(e T) bool { return key(e) == want }) },
 		func([]T) Issue { return NewIssue(CodeMissingElement).withHeld("expected", expected) })
 }
 
-// ContainsAll requires the list to hold every one of elements, compared with
-// ==: missing_elements with expected, all of elements, and missing, those the
-// list lacks, in the order given. It panics, when the decoder is built, if
+// ContainsAll requires the list to hold every one of elements, compared as
+// Contains compares them: missing_elements with expected, all of elements,
+// and missing, those the list lacks, in the order given. It panics, when the decoder is built, if
 // elements is empty, if one is nil or no value an issue's metadata holds, or
 // if T holds an interface anywhere, as Contains does.
 func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
@@ -117,14 +121,15 @@ func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 	}
 	required := slices.Clone(elements)
 	expected := metaValueAs(required, "the elements ContainsAll requires")
+	key := samevalue.Key[T]()
 	return l.check(func(v []T) *Issue {
 		seen := make(map[any]struct{}, len(v))
 		for _, e := range v {
-			seen[e] = struct{}{}
+			seen[key(e)] = struct{}{}
 		}
 		var missing []T
 		for _, r := range required {
-			if _, ok := seen[r]; !ok {
+			if _, ok := seen[key(r)]; !ok {
 				missing = append(missing, r)
 			}
 		}
@@ -137,9 +142,11 @@ func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 }
 
 // ToSet turns the elements d decodes into a set: a map whose keys are the
-// elements, each once. The order of the list is not kept. Constraints on d,
-// such as Unique, run before the elements are gathered. It panics, when the
-// decoder is built, if T holds an interface anywhere, as Unique does.
+// elements, each once. The order of the list is not kept. Go's map compares
+// its keys with ==, not as Unique compares elements, so -0 and +0 are one key
+// and no NaN finds another. Constraints on d, such as Unique, run before the
+// elements are gathered. It panics, when the decoder is built, if T holds an
+// interface anywhere, as Unique does.
 func ToSet[T comparable](d DecoderOf[[]T]) Decoder[any, map[T]struct{}] {
 	requireHashable(reflect.TypeFor[T](), "ToSet")
 	return decoderOf(d, "ToSet", "d").Map(func(v []T) map[T]struct{} {
@@ -150,8 +157,6 @@ func ToSet[T comparable](d DecoderOf[[]T]) Decoder[any, map[T]struct{}] {
 		return set
 	})
 }
-
-func equal[T any](a, b T) bool { return any(a) == any(b) }
 
 // requireNotNil panics if v is nil: a nil pointer, unsafe.Pointer or channel,
 // the only nil a type that holds no interface has.
@@ -164,9 +169,16 @@ func requireNotNil[T any](v T, name string) {
 	}
 }
 
-// Unique requires every element to differ from the others, compared with ==:
-// duplicate_element with duplicates, each repeated element once, in the order
-// it was first repeated.
+// Unique requires every element to differ from the others: duplicate_element
+// with duplicates, each repeated element once, in the order it was first
+// repeated.
+//
+// Elements are compared as the specification's value model compares values,
+// which differs from == on floats and times: -0 and +0 are different, every
+// NaN is the same as every other, and a time.Time is the same as another with
+// the same instant and offset, whatever *time.Location holds the offset. A
+// float, complex number or time.Time in an array or struct is compared so
+// too; a pointer is compared by its address.
 //
 // It panics, when the decoder is built, if T holds an interface anywhere, such
 // as any: comparing two interface values panics when they hold slices or maps,
@@ -174,17 +186,19 @@ func requireNotNil[T any](v T, name string) {
 // that holds none.
 func (l ListDecoder[T]) Unique() ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "Unique")
-	return l.unique(func(v T) any { return v })
+	return l.unique(samevalue.Key[T]())
 }
 
-// UniqueBy requires the elements to have different keys: duplicate_element
-// with duplicates, each element whose key repeats an earlier one's, once per
-// key, in the order the key was first repeated. It panics, when the decoder is
-// built, if K holds an interface anywhere, as Unique does.
+// UniqueBy requires the elements to have different keys, compared as Unique
+// compares elements: duplicate_element with duplicates, each element whose key
+// repeats an earlier one's, once per key, in the order the key was first
+// repeated. It panics, when the decoder is built, if K holds an interface
+// anywhere, as Unique does.
 func (l ListDecoder[T]) UniqueBy[K comparable](key func(T) K) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[K](), "UniqueBy")
 	requireArgument(key != nil, "UniqueBy", "key")
-	return l.unique(func(v T) any { return key(v) })
+	same := samevalue.Key[K]()
+	return l.unique(func(v T) any { return same(key(v)) })
 }
 
 func requireHashable(t reflect.Type, name string) {

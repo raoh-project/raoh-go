@@ -32,6 +32,7 @@ import (
 	"github.com/raoh-project/raoh-go"
 	"github.com/raoh-project/raoh-go/internal/hashable"
 	"github.com/raoh-project/raoh-go/internal/javatime"
+	"github.com/raoh-project/raoh-go/internal/samevalue"
 )
 
 // requireArgument panics, when an encoder is built, if a function or encoder
@@ -151,23 +152,25 @@ func DateTime() Encoder[time.Time, string] { return javatime.DateTime }
 func OffsetDateTime() Encoder[time.Time, string] { return javatime.OffsetDateTime }
 
 // EnumOf returns the encoder of a value as the name names gives it, the map
-// raoh.EnumOf decodes with, so one map serves both directions. It panics when
+// raoh.EnumOf decodes with, so one map serves both directions. Values are
+// compared as raoh's ListDecoder.Unique compares elements. It panics when
 // two names have the same value or T holds an interface anywhere, whose values
 // could panic when compared, and the encoder panics on a value no name has.
 func EnumOf[T comparable](names map[string]T) Encoder[T, string] {
 	if t := reflect.TypeFor[T](); !hashable.Type(t) {
 		panic(fmt.Sprintf("raoh/encode: EnumOf needs a type that holds no interface, not %v", t))
 	}
-	byValue := make(map[T]string, len(names))
+	key := samevalue.Key[T]()
+	byValue := make(map[any]string, len(names))
 	for name, v := range names {
 		requireText(name, "an enum name")
-		if other, dup := byValue[v]; dup {
+		if other, dup := byValue[key(v)]; dup {
 			panic(fmt.Sprintf("raoh/encode: %q and %q name the same value", other, name))
 		}
-		byValue[v] = name
+		byValue[key(v)] = name
 	}
 	return func(v T) string {
-		name, ok := byValue[v]
+		name, ok := byValue[key(v)]
 		if !ok {
 			panic(fmt.Sprintf("raoh/encode: no name for %v", v))
 		}
