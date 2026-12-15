@@ -16,15 +16,21 @@ import (
 var (
 	negZero  = math.Copysign(0, -1)
 	nan      = math.NaN()
-	otherNaN = math.Float64frombits(0x7ff8000000000001)
+	otherNaN = math.Float64frombits(0xfffc000000000000) // not the bits of math.NaN()
 )
 
-// decodeCodes decodes the Go value in and gives the code of each issue.
-func decodeCodes[T any](d raoh.Decoder[any, T], in any) ([]string, []raoh.Issue) {
+// decodeCodes decodes the Go value in and gives the code of each issue: none
+// when the decode succeeds. Any other error ends the test, so that a decode
+// that stopped is not taken for one that succeeded.
+func decodeCodes[T any](t *testing.T, d raoh.Decoder[any, T], in any) ([]string, []raoh.Issue) {
+	t.Helper()
 	_, err := d.Decode(in)
+	if err == nil {
+		return nil, nil
+	}
 	issues, ok := errors.AsType[*raoh.Issues](err)
 	if !ok {
-		return nil, nil
+		t.Fatalf("decoding %v: %v, not issues", in, err)
 	}
 	var out []string
 	for _, i := range issues.All() {
@@ -62,7 +68,7 @@ func floatCases[F float32 | float64](t *testing.T, list func() raoh.ListDecoder[
 		{"Unique of [1, 1]", list().Unique(), []any{n, n}, []string{raoh.CodeDuplicateElement}},
 	}
 	for _, c := range cases {
-		if got, _ := decodeCodes(c.d.Decoder, c.in); !slices.Equal(got, c.want) {
+		if got, _ := decodeCodes(t, c.d.Decoder, c.in); !slices.Equal(got, c.want) {
 			t.Errorf("%T %s: %v, want %v", z, c.name, got, c.want)
 		}
 	}
@@ -112,7 +118,7 @@ func TestListOperationsCompareOffsetDateTimesAsTheValueModelDoes(t *testing.T) {
 		{"ContainsAll", list.ContainsAll(at), []any{"2020-01-01T00:00+01:00"}, nil},
 	}
 	for _, c := range cases {
-		if got, _ := decodeCodes(c.d.Decoder, c.in); !slices.Equal(got, c.want) {
+		if got, _ := decodeCodes(t, c.d.Decoder, c.in); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -122,11 +128,11 @@ func TestListOperationsCompareOffsetDateTimesAsTheValueModelDoes(t *testing.T) {
 // order given, as many times as given, and duplicates in the order each first
 // repeats.
 func TestSamenessKeepsTheOrderOfWhatAnIssueLists(t *testing.T) {
-	_, issues := decodeCodes(raoh.List(raoh.Float64()).ContainsAll(negZero, 1, negZero, 2).Decoder, []any{0.0, 1.0})
+	_, issues := decodeCodes(t, raoh.List(raoh.Float64()).ContainsAll(negZero, 1, negZero, 2).Decoder, []any{0.0, 1.0})
 	if got := issues[0].Message(raoh.English); got != "must contain all of [-0.0, 1.0, -0.0, 2.0] (missing: [-0.0, -0.0, 2.0])" {
 		t.Error(got)
 	}
-	_, issues = decodeCodes(raoh.List(raoh.Float64()).Unique().Decoder, []any{1.0, nan, 1.0, otherNaN, nan})
+	_, issues = decodeCodes(t, raoh.List(raoh.Float64()).Unique().Decoder, []any{1.0, nan, 1.0, otherNaN, nan})
 	if got := issues[0].Message(raoh.English); got != "must not contain duplicates: [1.0, NaN]" {
 		t.Error(got)
 	}

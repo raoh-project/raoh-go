@@ -8,7 +8,7 @@ import (
 
 var (
 	negZero  = math.Copysign(0, -1)
-	otherNaN = math.Float64frombits(0x7ff8000000000001)
+	otherNaN = math.Float64frombits(0xfffc000000000000) // not the bits of math.NaN()
 )
 
 func same[T any](a, b T) bool {

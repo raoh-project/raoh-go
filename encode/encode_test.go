@@ -182,9 +182,18 @@ func TestEnumOfUsesTheMapTheDecoderUses(t *testing.T) {
 func TestEnumOfFindsANameAsTheValueModelComparesValues(t *testing.T) {
 	negZero := math.Copysign(0, -1)
 	signs := encode.EnumOf(map[string]float64{"minus": negZero, "plus": 0, "none": math.NaN()})
-	for v, want := range map[float64]string{negZero: "minus", 0: "plus", math.Float64frombits(0x7ff8000000000001): "none"} {
-		if got := signs.Encode(v); got != want {
-			t.Errorf("%v: %q, want %q", v, got, want)
+	// A slice, not a map: a map would hold -0 and +0 as one key.
+	cases := []struct {
+		value float64
+		want  string
+	}{
+		{negZero, "minus"},
+		{0, "plus"},
+		{math.Float64frombits(0xfffc000000000000), "none"}, // not the bits of math.NaN()
+	}
+	for _, c := range cases {
+		if got := signs.Encode(c.value); got != c.want {
+			t.Errorf("%v: %q, want %q", c.value, got, c.want)
 		}
 	}
 	if !panics(func() { encode.EnumOf(map[string]float64{"a": math.NaN(), "b": math.NaN()}) }) {
