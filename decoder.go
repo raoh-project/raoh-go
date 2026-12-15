@@ -442,9 +442,10 @@ func Lazy[T any](f func() Decoder[any, T]) Decoder[any, T] {
 // the first to decode gives. When none does, it reports one_of_failed with the
 // issues of each alternative in meta.candidates, as
 // [{"candidate": index, "issues": [...]}]. The candidates' issues are kept as
-// issues: Render, and a template that names {candidates}, write their messages
-// in the language they write the one_of_failed in, a custom message among them
-// included, and Rebase moves them with it. A failure of the program, or a run stopped by [Lazy], in one
+// issues: Render writes their messages in the language it writes the
+// one_of_failed in, a custom message among them included, a template's
+// {candidates} writes <issues of n candidates>, and Rebase moves them with it.
+// A failure of the program, or a run stopped by [Lazy], in one
 // alternative is returned at once, and the next is not tried.
 func OneOf[T any](alternatives ...DecoderOf[T]) Decoder[any, T] {
 	ds := make([]Decoder[any, T], len(alternatives))

@@ -19,9 +19,11 @@ import (
 //
 // An issue's metadata is one map of entries, and every reader of it reads that
 // map: [Issue.Meta], [Issues.Render] and the {name} placeholders of a message.
-// The candidates of a one_of_failed are one entry of it, held as issues and
-// written when the metadata is read, and [Issue.WithMeta] replaces them as it
-// replaces any entry.
+// The candidates of a one_of_failed are one entry of it, held as issues, and
+// [Issue.WithMeta] replaces them as it replaces any entry. Meta and Render
+// write each candidate's issues with their messages; a message writes the
+// entry as <issues of n candidates>, as Raoh for Java does, and writes no
+// message of the issues it holds.
 type Issue struct {
 	// at is where the issue is, without the state of the run the path it was
 	// given carried, so an issue carries nothing of one run into another.
@@ -43,7 +45,8 @@ type Issue struct {
 // candidates is what each alternative of a OneOf reported, as a one_of_failed
 // holds it in its metadata: kept as issues, so that they are written in the
 // language the metadata is read in and move with the issue that holds them.
-// Only OneOf makes one, and only metaIn and heldEntry read it.
+// Only OneOf makes one; metaIn writes it, Rebase moves it, and a message
+// writes it as display does.
 type candidates []candidate
 
 // candidate is the issues one alternative of a OneOf reported, and its place
@@ -122,28 +125,11 @@ func (i Issue) WithMeta(key string, value any) Issue {
 	return i.withHeld(requireText(key, "a metadata key"), metaValue(value))
 }
 
-// entriesIn gives the entries of i's metadata by name, as a message reads them,
-// the candidates of a one_of_failed written by r.
-func (i Issue) entriesIn(r Resolver) func(string) (held, bool) {
-	return func(name string) (held, bool) {
-		v, ok := i.meta[name]
-		if !ok {
-			return held{}, false
-		}
-		e, _ := readEntry(v, r)
-		return held{e}, true
-	}
-}
-
-// readEntry is v, a value under a key of an issue's metadata, as every reader
-// of the metadata reads it: the candidates of a one_of_failed written by r,
-// made for this read, and any other value as the issue holds it, which fresh
-// says is not so: a reader that hands it out copies it.
-func readEntry(v any, r Resolver) (value any, fresh bool) {
-	if cs, ok := v.(candidates); ok {
-		return cs.written(r), true
-	}
-	return v, false
+// entry gives the entries of i's metadata by name as the issue holds them,
+// which is what a message writes.
+func (i Issue) entry(name string) (held, bool) {
+	v, ok := i.meta[name]
+	return held{v}, ok
 }
 
 // withHeld returns i with h under key, as it is.
@@ -226,16 +212,16 @@ func (i Issue) MessageKey() string { return i.messageKey }
 // writes them in the language it is given.
 func (i Issue) Meta() map[string]any { return i.metaIn(English) }
 
-// metaIn is Meta with the candidates of a one_of_failed written by r: each
-// entry as readEntry reads it, and a copy of what the issue holds.
+// metaIn is Meta with the candidates of a one_of_failed written by r, and a
+// copy of every other entry the issue holds.
 func (i Issue) metaIn(r Resolver) map[string]any {
 	m := make(map[string]any, len(i.meta))
 	for k, v := range i.meta {
-		e, fresh := readEntry(v, r)
-		if !fresh {
-			e = metaValue(e).value
+		if cs, ok := v.(candidates); ok {
+			m[k] = cs.written(r)
+		} else {
+			m[k] = metaValue(v).value
 		}
-		m[k] = e
 	}
 	return m
 }
