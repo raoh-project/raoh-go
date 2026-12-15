@@ -29,12 +29,13 @@ type StringDecoder struct {
 //
 // A string is a sequence of Unicode scalar values. A Go string holding bytes
 // that are not UTF-8 is none, and is type_mismatch as any other value that is
-// not a string. Text read by DecodeJSON is never such a string: encoding/json
-// puts U+FFFD in place of those bytes.
+// not a string. DecodeJSON never gives such a string: it refuses text holding
+// those bytes, or a \u escape that leaves half a surrogate pair, as
+// invalid_format.
 func String() StringDecoder {
 	return newString(scalar[string]{read: func(in any) (string, *Issue) {
-		s, ok := plain(in).(string)
-		if !ok || notation199x.InvalidUTF8At(s) >= 0 {
+		s, ok := AsString(in)
+		if !ok {
 			i := unexpected("string", in)
 			return "", &i
 		}
@@ -124,6 +125,7 @@ func (d StringDecoder) Length(n int) StringDecoder {
 // StartsWith requires the string to start with prefix: invalid_format with
 // prefix.
 func (d StringDecoder) StartsWith(prefix string) StringDecoder {
+	requireText(prefix, "the prefix")
 	return d.require(
 		func(v string) bool { return strings.HasPrefix(v, prefix) },
 		func(string) Issue {
@@ -134,6 +136,7 @@ func (d StringDecoder) StartsWith(prefix string) StringDecoder {
 // EndsWith requires the string to end with suffix: invalid_format with
 // suffix.
 func (d StringDecoder) EndsWith(suffix string) StringDecoder {
+	requireText(suffix, "the suffix")
 	return d.require(
 		func(v string) bool { return strings.HasSuffix(v, suffix) },
 		func(string) Issue {
@@ -144,6 +147,7 @@ func (d StringDecoder) EndsWith(suffix string) StringDecoder {
 // Contains requires the string to contain substring: invalid_format with
 // substring.
 func (d StringDecoder) Contains(substring string) StringDecoder {
+	requireText(substring, "the substring")
 	return d.require(
 		func(v string) bool { return strings.Contains(v, substring) },
 		func(string) Issue {
@@ -154,11 +158,12 @@ func (d StringDecoder) Contains(substring string) StringDecoder {
 // OneOf requires one of allowed: not_allowed with allowed sorted by code
 // point, and actual. It panics when a string is repeated.
 func (d StringDecoder) OneOf(allowed ...string) StringDecoder {
-	sorted := sortedDistinct(allowed)
+	sorted := sortedDistinct(requireTexts(allowed, "an allowed string"))
+	allowedMeta := metaValueAs(sorted, "the allowed strings")
 	return d.require(
 		func(v string) bool { _, ok := slices.BinarySearch(sorted, v); return ok },
 		func(v string) Issue {
-			return NewIssue(CodeNotAllowed).WithMeta("allowed", sorted).WithMeta("actual", v)
+			return NewIssue(CodeNotAllowed).withHeld("allowed", allowedMeta).WithMeta("actual", v)
 		})
 }
 
@@ -253,7 +258,7 @@ func (d StringDecoder) CUID() StringDecoder {
 // it, so the time a match takes is linear in the length of the value whatever
 // the pattern.
 func (d StringDecoder) Pattern(pattern string) StringDecoder {
-	read := compilePattern(pattern)
+	read := compilePattern(requireText(pattern, "the pattern"))
 	return d.require(read.Matches, func(string) Issue {
 		return NewIssue(CodeInvalidFormat).WithMeta("pattern", pattern)
 	})
@@ -358,6 +363,7 @@ func newConversion[T any](s scalar[string], key string, convert func(string) (T,
 // Message gives the issue a string that does not convert is reported with a
 // custom message.
 func (c Conversion[T]) Message(message string) Conversion[T] {
+	requireText(message, "a message")
 	c.message = &message
 	c.Decoder = c.build()
 	return c

@@ -106,7 +106,7 @@ func admitted(kind notation199x.TemporalKind, text string, read func(f *admitted
 	f := &admittedFields{text: text}
 	t := read(f)
 	if f.at != len(text) {
-		panic(fmt.Sprintf("raoh: %q was admitted as %v and read only to byte %d", text, kind, f.at))
+		panic(fmt.Sprintf("raoh: a text of %d bytes was admitted as %v and read only to byte %d", len(text), kind, f.at))
 	}
 	return t, true
 }

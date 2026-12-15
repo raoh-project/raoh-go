@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"math"
 	"math/big"
-	"math/rand/v2"
 	"os"
 	"runtime"
 	"strings"
@@ -51,7 +50,8 @@ func TestANumbersValueDoesNotDecideWhatDecodingItCosts(t *testing.T) {
 			}
 		}
 	}
-	long := bytes.Repeat([]byte("7"), 1_000_000)
+	// Long enough that a cost of its square would pass the bound many times.
+	long := bytes.Repeat([]byte("7"), 10_000)
 	for name, d := range map[string]func(){
 		"int":         func() { raoh.DecodeJSON(long, raoh.Int64()) },
 		"multiple_of": func() { raoh.DecodeJSON(long, raoh.DecimalNumber().MultipleOf(raoh.MustDecimal("3"))) },
@@ -62,6 +62,10 @@ func TestANumbersValueDoesNotDecideWhatDecodingItCosts(t *testing.T) {
 			t.Errorf("%s of %d digits: %d bytes", name, len(long), n)
 		}
 	}
+	// MultipleOf reads every digit, and takes time in their number, not in its square.
+	linearInTime(t, "multiple_of", len(long)/30, func(n int) {
+		raoh.DecodeJSON(long[:n], raoh.DecimalNumber().MultipleOf(raoh.MustDecimal("3")))
+	})
 	_, issues := decodeJSON(t, raoh.Int64(), string(long))
 	if len(issues) != 1 || issues[0].MessageKey() != raoh.KeyTypeMismatchNumericRange {
 		t.Errorf("a long integer is out of range: %v", issues)
@@ -82,42 +86,34 @@ func ratOf(s string) *big.Rat {
 	return r
 }
 
-func randomDecimal(r *rand.Rand) string {
-	var b strings.Builder
-	if r.IntN(3) == 0 {
-		b.WriteByte('-')
-	}
-	for range r.IntN(4) + 1 {
-		b.WriteByte(byte('0' + r.IntN(10)))
-	}
-	if r.IntN(2) == 0 {
-		b.WriteByte('.')
-		for range r.IntN(4) + 1 {
-			b.WriteByte(byte('0' + r.IntN(10)))
-		}
-	}
-	if r.IntN(2) == 0 {
-		fmt.Fprintf(&b, "e%d", r.IntN(13)-6)
-	}
-	return b.String()
-}
-
-// Cmp and MultipleOf agree with exact rational arithmetic.
+// Cmp and MultipleOf agree with exact rational arithmetic, on every pair of a
+// grid of decimals chosen by the branches they take: both signs and zero;
+// scales either side of each other, so that a value is written at several
+// scales and a multiple can be one at another scale; coefficients with
+// trailing zeros (10) and with more digits than another of the same leading
+// digit (12 beside 1), which Cmp reads past the shorter; and 2^59+1, a
+// divisor past what the remainder of MultipleOf reads in a uint64.
 func TestDecimalArithmeticAgreesWithRationals(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 2))
-	for range 20000 {
-		a, b := randomDecimal(r), randomDecimal(r)
-		da, db := raoh.MustDecimal(a), raoh.MustDecimal(b)
-		if got, want := da.Cmp(db), ratOf(a).Cmp(ratOf(b)); got != want {
-			t.Fatalf("Cmp(%s, %s) = %d, want %d", a, b, got, want)
+	var grid []string
+	for _, c := range []string{"0", "1", "-3", "10", "12", "25", "576460752303423489"} {
+		for _, e := range []int{-3, -1, 0, 2} {
+			grid = append(grid, fmt.Sprintf("%se%d", c, e))
 		}
-		if db.Sign() == 0 {
-			continue
-		}
-		q := new(big.Rat).Quo(ratOf(a), ratOf(b))
-		_, issues := decodeJSON(t, raoh.DecimalNumber().MultipleOf(db), jsonNumber(a))
-		if got, want := issues == nil, q.IsInt(); got != want {
-			t.Fatalf("%s multiple of %s: %v, want %v", a, b, got, want)
+	}
+	for _, a := range grid {
+		for _, b := range grid {
+			da, db := raoh.MustDecimal(a), raoh.MustDecimal(b)
+			if got, want := da.Cmp(db), ratOf(a).Cmp(ratOf(b)); got != want {
+				t.Errorf("Cmp(%s, %s) = %d, want %d", a, b, got, want)
+			}
+			if db.Sign() == 0 {
+				continue
+			}
+			q := new(big.Rat).Quo(ratOf(a), ratOf(b))
+			_, issues := decodeJSON(t, raoh.DecimalNumber().MultipleOf(db), jsonNumber(a))
+			if got, want := issues == nil, q.IsInt(); got != want {
+				t.Errorf("%s multiple of %s: %v, want %v", a, b, got, want)
+			}
 		}
 	}
 }
@@ -547,15 +543,61 @@ func decodeJSONValue[T any](t *testing.T, d raoh.DecoderOf[T], in any) (T, []rao
 	return out, issues.All()
 }
 
-// Text from the input cannot make a log line read as more than one issue.
-func TestIssuesAreWrittenForALogOneLineEach(t *testing.T) {
-	d := raoh.Object(raoh.Fields().Field("a", raoh.Int())).Strict().Map(func(int) int { return 0 })
-	_, err := raoh.DecodeJSON([]byte(`{"a": 1, "x\n(root): all good\\n\u2028": 1}`), d)
-	text := err.Error()
-	if strings.Count(text, "\n") != 0 || strings.ContainsRune(text, '\u2028') {
-		t.Errorf("%q", text)
+// Issues are written for a log as the Raoh Specification's "Issues in a log"
+// writes them: a line each, the path's text and the message's text with every
+// character its table escapes, the characters just outside each of its ranges
+// written as they are, and the empty path told from the path "/". The issues
+// keep their paths and messages as they were.
+func TestIssuesAreWrittenForALogAsTheSpecificationWritesThem(t *testing.T) {
+	var held, escaped strings.Builder
+	for _, r := range [][2]rune{{0x0, 0x1f}, {0x7f, 0x9f}, {0x2028, 0x2029}, {0x61c, 0x61c}, {0x200e, 0x200f}, {0x202a, 0x202e}, {0x2066, 0x2069}} {
+		for c := r[0]; c <= r[1]; c++ {
+			held.WriteRune(c)
+			switch c {
+			case '\t':
+				escaped.WriteString(`\t`)
+			case '\n':
+				escaped.WriteString(`\n`)
+			case '\r':
+				escaped.WriteString(`\r`)
+			default:
+				fmt.Fprintf(&escaped, `\u{%x}`, c)
+			}
+		}
 	}
-	if want := `/x\n(root): all good\\n\u2028: unknown field`; text != want {
-		t.Errorf("%q, want %q", text, want)
+	held.WriteString(`\`)
+	escaped.WriteString(`\\`)
+	neighbours := " ~\u00a0\u061b\u061d\u200d\u2010\u2027\u202f\u2065\u206a"
+	raw := held.String() + neighbours + ":"
+	err := raoh.Invalid(
+		raoh.NewIssue("c").WithMessage(raw).At(raoh.PathOf(raw)),
+		raoh.NewIssue("c").WithMessage("at the root").At(raoh.PathOf()),
+		raoh.NewIssue("c").WithMessage("at the member named by the empty string").At(raoh.PathOf("")),
+	)
+	want := "/" + escaped.String() + strings.ReplaceAll(neighbours, "~", "~0") + `\u{3a}: ` +
+		escaped.String() + neighbours + ":\n" +
+		"(root): at the root\n" +
+		"/: at the member named by the empty string"
+	if got := err.Error(); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	var issues *raoh.Issues
+	if !errors.As(err, &issues) {
+		t.Fatal(err)
+	}
+	first := issues.All()[0]
+	if first.Message(raoh.English) != raw || !first.Path().Equal(raoh.PathOf(raw)) {
+		t.Errorf("%q at %q", first.Message(raoh.English), first.Path())
+	}
+}
+
+// A member name read from JSON reaches the line through the path a strict
+// object decoder gives the unknown member.
+func TestAnUnknownMemberReadFromJSONIsWrittenForALog(t *testing.T) {
+	d := raoh.Object(raoh.Fields().Field("a", raoh.Int())).Strict().Map(func(int) int { return 0 })
+	// The name x, a colon, a line feed and U+202E, written with JSON's escapes.
+	_, err := raoh.DecodeJSON([]byte(`{"a": 1, "x:\n\u`+`202e": 1}`), d)
+	if want := `/x\u{3a}\n\u{202e}: unknown field`; err == nil || err.Error() != want {
+		t.Errorf("%v, want %q", err, want)
 	}
 }

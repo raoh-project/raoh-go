@@ -5,8 +5,8 @@
 // turns an input into a value, or reports every issue in it as [Issues].
 // Decode returns the value and a nil error, or the zero value and an error.
 // When the input was invalid, that error is an *Issues, so
-// errors.AsType[*raoh.Issues] tells invalid input from a failure of the
-// program:
+// errors.AsType[*raoh.Issues] tells invalid input from a run that ended
+// without an answer, such as a failure of the program:
 //
 //	user, err := raoh.DecodeJSON(body, userDecoder)
 //	if issues, ok := errors.AsType[*raoh.Issues](err); ok {
@@ -32,7 +32,9 @@
 // [DecodeJSON] reads JSON text into the same shapes, with numbers as
 // json.Number and objects as *JSONObject to keep the members in the order
 // written; [AsObject] reads either kind of object, and [IsMissing] tells the
-// decoder of a field that its member is not there.
+// decoder of a field that its member is not there. [KindOf] says what a value
+// is as input, read from [AsBool], [AsString], [AsNumber], [AsArray],
+// [AsObject] and [AsBytes], which every decoder reads its input through.
 package raoh
 
 //go:generate go run ./internal/gen

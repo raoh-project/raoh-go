@@ -127,7 +127,8 @@ func writeArity(b *bytes.Buffer, n int, flat bool) {
 	p("func (o %s%s) AndThen[R any](fn func(%s) (R, error)) Decoder[any, R] {\n", object, use, types)
 	p("\trequireArgument(fn != nil, \"%s.AndThen\", \"fn\")\n", "Object")
 	p("\treturn Decoder[any, R]{func(in any, at Path) outcome[R] {\n")
-	p("\t\tm, _ := AsObject(in)\n")
+	p("\t\tm, refused := readObject(in, at)\n")
+	p("\t\tif refused != nil {\n\t\t\treturn invalid[R](*refused)\n\t\t}\n")
 	p("\t\tvar c collector\n")
 	for i := range n {
 		p("\t\tv%d := read(&c, o.f.p%d, in, m, at)\n", i, i)
@@ -144,7 +145,8 @@ func writeArity(b *bytes.Buffer, n int, flat bool) {
 	p("func (o %s%s) AndThenWithPath[R any](fn func(%sPath) (R, error)) Decoder[any, R] {\n", object, use, ptypes)
 	p("\trequireArgument(fn != nil, \"%s.AndThenWithPath\", \"fn\")\n", "Object")
 	p("\treturn Decoder[any, R]{func(in any, at Path) outcome[R] {\n")
-	p("\t\tm, _ := AsObject(in)\n")
+	p("\t\tm, refused := readObject(in, at)\n")
+	p("\t\tif refused != nil {\n\t\t\treturn invalid[R](*refused)\n\t\t}\n")
 	p("\t\tvar c collector\n")
 	for i := range n {
 		p("\t\tv%d := read(&c, o.f.p%d, in, m, at)\n", i, i)

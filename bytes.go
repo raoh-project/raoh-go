@@ -10,7 +10,7 @@ package raoh
 // Base64 string is not one.
 func Bytes() Decoder[any, []byte] {
 	return scalar[[]byte]{read: func(in any) ([]byte, *Issue) {
-		b, ok := plain(in).([]byte)
+		b, ok := AsBytes(in)
 		if !ok {
 			i := unexpected("byte[]", in)
 			return nil, &i

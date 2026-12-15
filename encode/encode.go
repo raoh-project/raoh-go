@@ -27,10 +27,12 @@ import (
 	"reflect"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/raoh-project/raoh-go"
 	"github.com/raoh-project/raoh-go/internal/hashable"
 	"github.com/raoh-project/raoh-go/internal/javatime"
+	"github.com/raoh-project/raoh-go/internal/samevalue"
 )
 
 // requireArgument panics, when an encoder is built, if a function or encoder
@@ -38,6 +40,15 @@ import (
 func requireArgument(ok bool, constructor, argument string) {
 	if !ok {
 		panic(fmt.Sprintf("raoh/encode: %s needs %s that is not nil", constructor, argument))
+	}
+}
+
+// requireText panics, when an encoder is built, if a name it writes is not
+// UTF-8: JSON names are text, and encoding/json would write such a name with
+// U+FFFD in place of its bytes, another name than the one given.
+func requireText(s, what string) {
+	if !utf8.ValidString(s) {
+		panic(fmt.Sprintf("raoh/encode: %s is not UTF-8: %q", what, s))
 	}
 }
 
@@ -141,22 +152,25 @@ func DateTime() Encoder[time.Time, string] { return javatime.DateTime }
 func OffsetDateTime() Encoder[time.Time, string] { return javatime.OffsetDateTime }
 
 // EnumOf returns the encoder of a value as the name names gives it, the map
-// raoh.EnumOf decodes with, so one map serves both directions. It panics when
+// raoh.EnumOf decodes with, so one map serves both directions. Values are
+// compared as raoh's ListDecoder.Unique compares elements. It panics when
 // two names have the same value or T holds an interface anywhere, whose values
 // could panic when compared, and the encoder panics on a value no name has.
 func EnumOf[T comparable](names map[string]T) Encoder[T, string] {
 	if t := reflect.TypeFor[T](); !hashable.Type(t) {
 		panic(fmt.Sprintf("raoh/encode: EnumOf needs a type that holds no interface, not %v", t))
 	}
-	byValue := make(map[T]string, len(names))
+	key := samevalue.Key[T]()
+	byValue := make(map[any]string, len(names))
 	for name, v := range names {
-		if other, dup := byValue[v]; dup {
+		requireText(name, "an enum name")
+		if other, dup := byValue[key(v)]; dup {
 			panic(fmt.Sprintf("raoh/encode: %q and %q name the same value", other, name))
 		}
-		byValue[v] = name
+		byValue[key(v)] = name
 	}
 	return func(v T) string {
-		name, ok := byValue[v]
+		name, ok := byValue[key(v)]
 		if !ok {
 			panic(fmt.Sprintf("raoh/encode: no name for %v", v))
 		}
@@ -263,6 +277,7 @@ func Object[T any](entries ...Entry[T]) Encoder[T, map[string]any] {
 		if e.emit == nil {
 			panic("raoh/encode: Object needs each entry to be one a property function made, not the zero Entry")
 		}
+		requireText(e.key, "an object key")
 		if first, ok := owner[e.key]; ok {
 			panic(fmt.Sprintf("raoh/encode: object key %q is owned by entries %d and %d", e.key, first, n))
 		}
@@ -328,13 +343,16 @@ func Variant[S any](tag string, enc Encoder[S, map[string]any]) variant {
 
 // Discriminate returns the encoder of a value of an interface type T that
 // picks the variant by the value's dynamic type and writes its tag as the
-// member tagField, before the members the variant's encoder writes. It is the
+// member tagField, in place of any member of that name the variant's encoder
+// writes. It is the
 // counterpart of raoh.Discriminate. It panics when two variants name the same
 // type or tag, and the encoder panics on a value of a type no variant names.
 func Discriminate[T any](tagField string, variants ...variant) Encoder[T, map[string]any] {
 	byType := make(map[reflect.Type]variant, len(variants))
 	tags := map[string]bool{}
+	requireText(tagField, "the tag field")
 	for _, v := range variants {
+		requireText(v.tag, "a variant tag")
 		if _, dup := byType[v.typ]; dup {
 			panic(fmt.Sprintf("raoh/encode: duplicate variant for %v", v.typ))
 		}

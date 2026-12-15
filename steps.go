@@ -50,6 +50,7 @@ func (s scalar[T]) require(ok func(T) bool, fail func(T) Issue) scalar[T] {
 // none, a custom message. Transformations are passed over: they cannot fail,
 // so a message on one would never show.
 func (s scalar[T]) message(m string) scalar[T] {
+	requireText(m, "a message")
 	s.steps = slices.Clone(s.steps)
 	for i := len(s.steps) - 1; i >= 0; i-- {
 		if s.steps[i].check != nil {

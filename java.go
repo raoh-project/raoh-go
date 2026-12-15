@@ -5,7 +5,10 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
+
+	notation199x "github.com/raoh-project/notation-199x/go"
 )
 
 // What the operations Raoh for Java takes from the JDK mean, written once.
@@ -111,8 +114,13 @@ type property struct{ key, value string }
 // space around the separator is skipped. Both key and value undo the escapes
 // \t, \n, \r, \f and \uXXXX, and a backslash before any other character stands
 // for that character. A \u not followed by four hexadecimal digits is an
-// error, as in the JDK.
+// error, as in the JDK, and so are a text that is not UTF-8 and a \u escape
+// that leaves half a surrogate pair: what they write is no text, which a
+// sentence of an issue is.
 func loadProperties(text string) ([]property, error) {
+	if at := notation199x.InvalidUTF8At(text); at >= 0 {
+		return nil, &PropertiesError{Line: 1 + strings.Count(text[:at], "\n"), reason: "not UTF-8"}
+	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	isSpace := func(r rune) bool { return r == ' ' || r == '\t' || r == '\f' }
@@ -219,6 +227,17 @@ func unescape(raw string, number int) (string, error) {
 			i = end - 1
 		default:
 			units = utf16.AppendRune(units, runes[i])
+		}
+	}
+	// A \u escape can write half a surrogate pair, which is no text; Decode
+	// would write U+FFFD for it, another sentence than the one written.
+	for i := 0; i < len(units); i++ {
+		if utf16.IsSurrogate(rune(units[i])) {
+			if i+1 < len(units) && utf16.DecodeRune(rune(units[i]), rune(units[i+1])) != unicode.ReplacementChar {
+				i++
+				continue
+			}
+			return "", &PropertiesError{Line: number, reason: `an unpaired surrogate`}
 		}
 	}
 	return string(utf16.Decode(units)), nil

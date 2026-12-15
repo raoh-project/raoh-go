@@ -6,9 +6,16 @@ import (
 	"reflect"
 )
 
-// outcome is what a decoder produces at one step. Exactly one holds:
-// success (no issues, nil err), invalid input (issues, nil err) or a failure
-// of the program (non-nil err), which stops the decode at once.
+// outcome is what a decoder produces at one step. Exactly one holds: success
+// (no issues, nil err), invalid input (issues, nil err) or an aborted run
+// (non-nil err, no issues). A run aborts on a failure of the program or where
+// Lazy stops it; it stops the decode at once and says nothing about whether
+// the input conforms.
+//
+// Only succeed, invalid, invalidAll, aborted and failAs build an outcome, so
+// none holds both issues and an error and no reader has to choose between
+// them. invalid and invalidAll are given at least one issue, and aborted an
+// error that is not nil; given nothing, each would build a success.
 type outcome[T any] struct {
 	value  T
 	issues Issues
@@ -19,9 +26,13 @@ func (o outcome[T]) failed() bool { return o.err != nil || o.issues.Len() > 0 }
 
 func succeed[T any](v T) outcome[T] { return outcome[T]{value: v} }
 
-func invalid[T any](issues ...Issue) outcome[T] {
-	return outcome[T]{issues: Issues{items: issues}}
-}
+func invalid[T any](issues ...Issue) outcome[T] { return invalidAll[T](Issues{items: issues}) }
+
+// invalidAll keeps issues whole, so a later Add or Merge to them can still
+// extend their array in place.
+func invalidAll[T any](issues Issues) outcome[T] { return outcome[T]{issues: issues} }
+
+func aborted[T any](err error) outcome[T] { return outcome[T]{err: err} }
 
 // failAs carries the failure of o over to an outcome of another type.
 func failAs[U, T any](o outcome[T]) outcome[U] {
@@ -38,7 +49,7 @@ func fromRelativeError[T any](v T, err error, at Path) outcome[T] {
 	}
 	o := failedError[T](err)
 	if o.issues.Len() > 0 {
-		o.issues = o.issues.Rebase(at)
+		return invalidAll[T](o.issues.Rebase(at))
 	}
 	return o
 }
@@ -55,12 +66,12 @@ func fromAbsoluteError[T any](v T, err error) outcome[T] {
 func failedError[T any](err error) outcome[T] {
 	if is, ok := asIssues(err); ok {
 		// What a caller returns is the caller's, whatever decode it came from.
-		return invalid[T](is.published().items...)
+		return invalidAll[T](is.published())
 	}
 	if _, mixed := errors.AsType[*Issues](err); mixed {
 		err = &executionError{err}
 	}
-	return outcome[T]{err: err}
+	return aborted[T](err)
 }
 
 // executionError is a failure of the program whose error tree also holds
@@ -193,8 +204,12 @@ func NewDecoderWithPath[I, T any](f func(in I, at Path) (T, error)) Decoder[I, T
 
 // Decode decodes in. When the error holds an *Issues, the whole error means
 // the input was invalid, so errors.AsType[*raoh.Issues] tells invalid input
-// from a failure of the program. A failure of the program is returned as the
-// function that produced it returned it, unless issues were mixed into it.
+// from a run that ended without an answer. Any other error is such a run, and
+// says nothing about whether the input conforms: a failure of the program,
+// returned as the function that produced it returned it unless issues were
+// mixed into it, or a run that would go deeper than 128 [Lazy] decoders,
+// returned as an [*EvaluationLimitExceededError]. Each call is a run of its
+// own.
 func (d Decoder[I, T]) Decode(in I) (T, error) {
 	d.requireRun("Decoder.Decode")
 	o := d.run(in, Path{})
@@ -278,6 +293,8 @@ func (d Decoder[I, T]) Pipe[U any](next Decoder[T, U]) Decoder[I, U] {
 func (d Decoder[I, T]) Refine(ok func(T) bool, code, message string) Decoder[I, T] {
 	d.requireRun("Decoder.Refine")
 	requireArgument(ok != nil, "Decoder.Refine", "ok")
+	requireText(code, "an issue's code")
+	requireText(message, "an issue's message")
 	return Decoder[I, T]{func(in I, at Path) outcome[T] {
 		o := d.run(in, at)
 		if o.failed() || ok(o.value) {
@@ -294,6 +311,8 @@ func (d Decoder[I, T]) RefineWithMeta(ok func(T) bool, code, message string, met
 	d.requireRun("Decoder.RefineWithMeta")
 	requireArgument(ok != nil, "Decoder.RefineWithMeta", "ok")
 	requireArgument(meta != nil, "Decoder.RefineWithMeta", "meta")
+	requireText(code, "an issue's code")
+	requireText(message, "an issue's message")
 	return Decoder[I, T]{func(in I, at Path) outcome[T] {
 		o := d.run(in, at)
 		if o.failed() || ok(o.value) {
@@ -347,21 +366,21 @@ func (d Decoder[I, T]) DefaultFunc(f func() T) Decoder[I, T] {
 }
 
 // Fallback returns a decoder that gives v whatever issues d reports. A failure
-// of the program is still returned.
+// of the program, or a run stopped by [Lazy], is still returned.
 func (d Decoder[I, T]) Fallback(v T) Decoder[I, T] {
 	d.requireRun("Decoder.Fallback")
 	return d.FallbackFunc(func(Issues) T { return v })
 }
 
 // FallbackFunc is Fallback with the value computed by f from the issues d
-// reported, at their paths in the whole input. A failure of the program is
-// still returned.
+// reported, at their paths in the whole input. A failure of the program, or a
+// run stopped by [Lazy], is still returned.
 func (d Decoder[I, T]) FallbackFunc(f func(Issues) T) Decoder[I, T] {
 	d.requireRun("Decoder.FallbackFunc")
 	requireArgument(f != nil, "Decoder.FallbackFunc", "f")
 	return Decoder[I, T]{func(in I, at Path) outcome[T] {
 		o := d.run(in, at)
-		if o.err == nil && o.issues.Len() > 0 {
+		if o.issues.Len() > 0 {
 			return succeed(f(o.issues.published()))
 		}
 		return o
@@ -394,10 +413,28 @@ func Nullable[T any](d DecoderOf[T]) Decoder[any, *T] {
 //			Field("children", raoh.List(raoh.Lazy(category))),
 //		).Map(NewCategory)
 //	}
+//
+// A run goes at most 128 Lazy decoders deep, counted along the chain of calls
+// that reached it; the depth one field, element or alternative reaches is not
+// carried to the next. A run that would enter the 129th stops there without
+// calling f, and Decode returns an [*EvaluationLimitExceededError] with the
+// limit and the path of that Lazy. The stop is not an issue: Fallback does not
+// replace it and OneOf does not try another alternative.
+//
+// The limit bounds recursion through Lazy. It does not promise that every
+// decoder fits on the stack, and a function of the caller's ends or not on its
+// own terms. A function that calls Decode starts a run of its own, with its own
+// limit; recursion across such runs is not counted, and bounding it is the
+// caller's to do.
 func Lazy[T any](f func() Decoder[any, T]) Decoder[any, T] {
 	requireArgument(f != nil, "Lazy", "f")
 	return Decoder[any, T]{func(in any, at Path) outcome[T] {
-		return f().run(in, at)
+		// Entered before f is called, so a run past the limit never calls it.
+		inside, stop := at.enterLazy()
+		if stop != nil {
+			return aborted[T](stop)
+		}
+		return f().run(in, inside)
 	}}
 }
 
@@ -406,24 +443,24 @@ func Lazy[T any](f func() Decoder[any, T]) Decoder[any, T] {
 // issues of each alternative in meta.candidates, as
 // [{"candidate": index, "issues": [...]}]. The candidates' issues are kept as
 // issues: Render writes their messages in the language it writes the
-// one_of_failed in, a custom message among them included, and Rebase moves
-// them with it.
+// one_of_failed in, a custom message among them included, a template's
+// {candidates} writes <issues of n candidates>, and Rebase moves them with it.
+// A failure of the program, or a run stopped by [Lazy], in one
+// alternative is returned at once, and the next is not tried.
 func OneOf[T any](alternatives ...DecoderOf[T]) Decoder[any, T] {
 	ds := make([]Decoder[any, T], len(alternatives))
 	for i, a := range alternatives {
 		ds[i] = decoderOf(a, "OneOf", "each alternative")
 	}
 	return Decoder[any, T]{func(in any, at Path) outcome[T] {
-		candidates := make([]candidate, 0, len(ds))
+		failures := make(candidates, 0, len(ds))
 		for n, d := range ds {
 			o := d.run(in, at)
 			if !o.failed() || o.err != nil {
 				return o
 			}
-			candidates = append(candidates, candidate{n, o.issues})
+			failures = append(failures, candidate{n, o.issues})
 		}
-		failed := NewIssue(CodeOneOfFailed).At(at)
-		failed.candidates = &candidates
-		return invalid[T](failed)
+		return invalid[T](NewIssue(CodeOneOfFailed).withHeld("candidates", held{failures}).At(at))
 	}}
 }
