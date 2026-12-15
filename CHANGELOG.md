@@ -127,6 +127,21 @@ used to find no entry, so a catalogue passed the template over. `WithMeta("candi
 `Meta` and `Render` used to give the candidates and only the message `x`, as Raoh for Java, PHP and
 TypeScript do.
 
+`Contains`, `ContainsAll`, `Unique` and `UniqueBy` compare elements as the Raoh Specification's
+value model compares values, as the catalogue says they do, and package `encode`'s `EnumOf` finds
+a value's name so too. They used Go's `==`, which holds -0 and +0 equal and a NaN unequal to every
+NaN, so `Unique` reported `[0, -0]` as a duplicate and passed two NaNs, and `Contains(-0)` passed
+`[0]`. It also compares a `time.Time` by its `*time.Location`. An offset date-time is read into
+`time.FixedZone("", offset)`, which gives one shared location only for whole hours from -12 to
++14, so two offset date-times read from the same text at `+05:30` were not the same; `Z` is read
+as `time.UTC`, so `…Z` and `…+00:00` were not the same either; and a `Contains` of a time in a zone
+of the program's found none. Now -0 and +0 are two values, every NaN is one, and a `time.Time` is
+the same as another with the same instant and offset. A type defined from `float32`, `float64` or
+`time.Time`, such as `type Celsius float64`, is compared as that type is. Every other type, a
+struct, array or complex number among them, is still compared with `==`, even when it holds a
+float or a time. `ToSet` still gives a Go map, which compares its keys with `==`, as the
+divergence R001012 declares.
+
 ## 0.9.0
 
 The first release. The decoders follow the Raoh Specification 0.9, and `scripts/conformance.sh`
