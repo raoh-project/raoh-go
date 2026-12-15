@@ -34,7 +34,9 @@ func decodeCodes[T any](d raoh.Decoder[any, T], in any) ([]string, []raoh.Issue)
 }
 
 // floatCases runs every list operation that compares elements on the pairs
-// whose sameness Go's == gets wrong, in both directions.
+// whose sameness Go's == gets wrong, in both directions. A struct that holds
+// a float is the user's own value, not the value model's, and keeps ==, as
+// the UniqueBy cases of a struct show.
 func floatCases[F float32 | float64](t *testing.T, list func() raoh.ListDecoder[F]) {
 	t.Helper()
 	z, n, nz, nn, on := F(0), F(1), F(negZero), F(nan), F(otherNaN)
@@ -55,8 +57,8 @@ func floatCases[F float32 | float64](t *testing.T, list func() raoh.ListDecoder[
 		{"Unique of [NaN, NaN]", list().Unique(), []any{nn, on}, []string{raoh.CodeDuplicateElement}},
 		{"UniqueBy of [+0, -0]", list().UniqueBy(func(v F) F { return v }), []any{z, nz}, nil},
 		{"UniqueBy of [NaN, NaN]", list().UniqueBy(func(v F) F { return v }), []any{nn, on}, []string{raoh.CodeDuplicateElement}},
-		{"UniqueBy a struct of [+0, -0]", list().UniqueBy(func(v F) struct{ v F } { return struct{ v F }{v} }), []any{z, nz}, nil},
-		{"UniqueBy a struct of [NaN, NaN]", list().UniqueBy(func(v F) struct{ v F } { return struct{ v F }{v} }), []any{nn, on}, []string{raoh.CodeDuplicateElement}},
+		{"UniqueBy a struct of [+0, -0]", list().UniqueBy(func(v F) struct{ v F } { return struct{ v F }{v} }), []any{z, nz}, []string{raoh.CodeDuplicateElement}},
+		{"UniqueBy a struct of [NaN, NaN]", list().UniqueBy(func(v F) struct{ v F } { return struct{ v F }{v} }), []any{nn, on}, nil},
 		{"Unique of [1, 1]", list().Unique(), []any{n, n}, []string{raoh.CodeDuplicateElement}},
 	}
 	for _, c := range cases {

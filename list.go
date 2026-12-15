@@ -108,9 +108,10 @@ func (l ListDecoder[T]) Contains(element T) ListDecoder[T] {
 
 // ContainsAll requires the list to hold every one of elements, compared as
 // Contains compares them: missing_elements with expected, all of elements,
-// and missing, those the list lacks, in the order given. It panics, when the decoder is built, if
-// elements is empty, if one is nil or no value an issue's metadata holds, or
-// if T holds an interface anywhere, as Contains does.
+// and missing, those the list lacks, in the order given. It panics, when the
+// decoder is built, if elements is empty, if one is nil or no value an
+// issue's metadata holds, or if T holds an interface anywhere, as Contains
+// does.
 func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 	requireHashable(reflect.TypeFor[T](), "ContainsAll")
 	if len(elements) == 0 {
@@ -142,11 +143,9 @@ func (l ListDecoder[T]) ContainsAll(elements ...T) ListDecoder[T] {
 }
 
 // ToSet turns the elements d decodes into a set: a map whose keys are the
-// elements, each once. The order of the list is not kept. Go's map compares
-// its keys with ==, not as Unique compares elements, so -0 and +0 are one key
-// and no NaN finds another. Constraints on d, such as Unique, run before the
-// elements are gathered. It panics, when the decoder is built, if T holds an
-// interface anywhere, as Unique does.
+// elements, each once. The order of the list is not kept. Constraints on d,
+// such as Unique, run before the elements are gathered. It panics, when the
+// decoder is built, if T holds an interface anywhere, as Unique does.
 func ToSet[T comparable](d DecoderOf[[]T]) Decoder[any, map[T]struct{}] {
 	requireHashable(reflect.TypeFor[T](), "ToSet")
 	return decoderOf(d, "ToSet", "d").Map(func(v []T) map[T]struct{} {
@@ -177,8 +176,9 @@ func requireNotNil[T any](v T, name string) {
 // which differs from == on floats and times: -0 and +0 are different, every
 // NaN is the same as every other, and a time.Time is the same as another with
 // the same instant and offset, whatever *time.Location holds the offset. A
-// type defined from one of these, such as type Stamp time.Time, and one in an
-// array or struct are compared so too; a pointer is compared by its address.
+// type defined from one of these, such as type Celsius float64, is compared so
+// too. Every other type, such as a struct or array, is compared with ==, even
+// when it holds a float or a time.
 //
 // It panics, when the decoder is built, if T holds an interface anywhere, such
 // as any: comparing two interface values panics when they hold slices or maps,

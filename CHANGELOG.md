@@ -127,10 +127,11 @@ NaN, so `Unique` reported `[0, -0]` as a duplicate and passed two NaNs, and `Con
 +14, so two offset date-times read from the same text at `+05:30` were not the same; `Z` is read
 as `time.UTC`, so `…Z` and `…+00:00` were not the same either; and a `Contains` of a time in a zone
 of the program's found none. Now -0 and +0 are two values, every NaN is one, and a `time.Time` is
-the same as another with the same instant and offset. A type defined from a float, a complex
-number or `time.Time`, such as `type Stamp time.Time`, is compared as that type is, and so is one
-in an array or struct. `ToSet` still gives a Go map,
-which compares its keys with `==`, as the divergence R001012 declares.
+the same as another with the same instant and offset. A type defined from `float32`, `float64` or
+`time.Time`, such as `type Celsius float64`, is compared as that type is. Every other type, a
+struct, array or complex number among them, is still compared with `==`, even when it holds a
+float or a time. `ToSet` still gives a Go map, which compares its keys with `==`, as the
+divergence R001012 declares.
 
 ## 0.9.0
 
