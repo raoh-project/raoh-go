@@ -111,6 +111,18 @@ func at(text string) time.Time {
 	return t
 }
 
+const noStrict = "has no Strict method"
+
+// strictOf builds the strict form of object, and panics with noStrict when
+// its type has no Strict method to build one with.
+func strictOf(object any) {
+	strict := reflect.ValueOf(object).MethodByName("Strict")
+	if !strict.IsValid() {
+		panic(fmt.Sprintf("%T %s", object, noStrict))
+	}
+	strict.Call(nil)
+}
+
 var probes = []probe{
 	{contract{"operation.int32.range", "int32", "ordered", "min, max"}, ordered,
 		func() { raoh.Int32().Range(5, 4) }, func() { raoh.Int32().Range(5, 5) }},
@@ -176,16 +188,10 @@ var probes = []probe{
 		func() { raoh.EnumOf(map[string]int{"red": 1, "RED": 2}) },
 		func() { raoh.EnumOf(map[string]int{"red": 1, "réd": 2}) }},
 	// raoh-go refuses a Strict of an object with a Flat by its types: that
-	// object has no Strict, so calling it is calling nothing.
-	{contract{"decoder.strictObject", "", "named_fields", "fields"}, "zero Value",
-		func() {
-			o := raoh.Object(raoh.Fields().Field("a", raoh.Int32()).Flat(raoh.Int32()))
-			reflect.ValueOf(o).MethodByName("Strict").Call(nil)
-		},
-		func() {
-			o := raoh.Object(raoh.Fields().Field("a", raoh.Int32()).Field("b", raoh.Int32()))
-			reflect.ValueOf(o).MethodByName("Strict").Call(nil)
-		}},
+	// object has no Strict method, which strictOf checks directly.
+	{contract{"decoder.strictObject", "", "named_fields", "fields"}, noStrict,
+		func() { strictOf(raoh.Object(raoh.Fields().Field("a", raoh.Int32()).Flat(raoh.Int32()))) },
+		func() { strictOf(raoh.Object(raoh.Fields().Field("a", raoh.Int32()).Field("b", raoh.Int32()))) }},
 	{contract{"encoder.object", "", "distinct_members", "properties"}, "is owned by entries 0 and 1",
 		func() {
 			encode.Object(encode.Property("a", func(s string) string { return s }, encode.String()),
