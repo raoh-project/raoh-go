@@ -43,6 +43,13 @@ func run(spec, revision, digest, implRevision, implVersion, messages, out string
 	if err != nil {
 		return err
 	}
+	operations, err := os.ReadFile(filepath.Join(spec, "catalog", "operations.json"))
+	if err != nil {
+		return err
+	}
+	if err := checkRequires(operations, probes); err != nil {
+		return err
+	}
 	results := map[string]any{}
 	for _, profile := range []string{"core", "encode"} {
 		files, _ := filepath.Glob(filepath.Join(spec, "suite", profile, "*.json"))

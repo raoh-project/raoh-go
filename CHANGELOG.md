@@ -6,6 +6,15 @@ gives its date.
 
 ## Unreleased
 
+`Range` of an integer or decimal decoder panics when `min` is above `max`, as `Range` of a float
+decoder and `Between` already did. `Range(10, 1)` built a decoder that refused every value, which the
+Raoh Specification's `requires` conditions say is not a decoder. A decimal's bounds compare as
+numbers, so `1.00` to `1.0` is in order. The conformance runner now holds raoh-go to every
+`requires` entry of the pinned catalogue before it runs the cases: each condition, on each receiver,
+has a probe that builds a form breaking it, which has to panic, and one meeting it at its edge,
+which has to build. A condition the catalogue adds, moves or drops fails the run until a probe
+follows it.
+
 A run stops at the 129th `Lazy`. A recursive decoder took more of the goroutine's stack for each
 level of nesting it read, so deep input, or a `Lazy` that reaches itself without reading any input,
 ran until the stack ran out. A run now counts the `Lazy` decoders it is inside along the chain of

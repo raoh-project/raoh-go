@@ -101,10 +101,13 @@ func TestFloat32ReadsNumbersAsRaohForJavaDoes(t *testing.T) {
 	}
 }
 
-func TestFloatRangePanicsWhenMinIsAboveMax(t *testing.T) {
+func TestRangePanicsWhenMinIsAboveMax(t *testing.T) {
 	for name, f := range map[string]func(){
+		"int32":   func() { raoh.Int32().Range(2, 1) },
+		"int64":   func() { raoh.Int64().Range(2, 1) },
 		"float32": func() { raoh.Float32().Range(2, 1) },
 		"float64": func() { raoh.Float64().Range(2, 1) },
+		"decimal": func() { raoh.String().ToDecimal().Range(raoh.MustDecimal("1.01"), raoh.MustDecimal("1")) },
 	} {
 		func() {
 			defer func() {
@@ -116,6 +119,7 @@ func TestFloatRangePanicsWhenMinIsAboveMax(t *testing.T) {
 		}()
 	}
 	raoh.Float64().Range(math.Copysign(0, -1), 0)
+	raoh.String().ToDecimal().Range(raoh.MustDecimal("1.00"), raoh.MustDecimal("1.0"))
 }
 
 func TestBytesReadsAByteSliceAsItIs(t *testing.T) {
