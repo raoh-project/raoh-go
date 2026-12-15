@@ -276,7 +276,8 @@ written and does not depend on `net/url` for what is a URI, so `http://%41.examp
 though `url.Parse` refuses it; `URI.URL()` converts to a `*url.URL` and can fail.
 
 `raoh.Int()`, `Int32()`, `Int64()`, `Uint()`, `Uint32()`, `Uint64()`: `Min`, `Max`, `Range`,
-`Positive`, `Negative`, `NonNegative`, `NonPositive`, `MultipleOf`, `OneOf`. In JSON text a number
+`Positive`, `Negative`, `NonNegative`, `NonPositive`, `MultipleOf`, `OneOf`. `Range` panics when
+`min` is above `max`. In JSON text a number
 with a fraction or an exponent is not an integer (`type_mismatch`), and one the type cannot hold
 is `type_mismatch` under `type_mismatch.numeric_range`. Issues name the type in `expected` as Raoh
 for Java names the type of the same width: `integer` for 32 bits and `long` for 64, so a Go `int`
@@ -296,7 +297,7 @@ Base64 string is not one.
 
 `raoh.DecimalNumber()`: the numeric constraints plus `MultipleOf` and `Scale`, decoding into
 `raoh.Decimal`, which holds a number as written as Java's `BigDecimal` does: `1.20` keeps its
-scale of 2.
+scale of 2. `Range` panics when `min` is above `max` as numbers, so `1.00` to `1.0` is in order.
 
 `raoh.Bool()`: `IsTrue`, `IsFalse`.
 

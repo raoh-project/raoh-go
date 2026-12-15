@@ -191,8 +191,11 @@ func (d IntDecoder[T]) Max(max T) IntDecoder[T] {
 }
 
 // Range requires a value from min to max, both included: out_of_range with
-// min, max and actual.
+// min, max and actual. It panics when min is above max.
 func (d IntDecoder[T]) Range(min, max T) IntDecoder[T] {
+	if min > max {
+		panic("raoh: min must not be greater than max")
+	}
 	return d.require(func(v T) bool { return min <= v && v <= max }, func(v T) Issue {
 		return outOfRange(KeyOutOfRangeRange).WithMeta("min", min).WithMeta("max", max).WithMeta("actual", v)
 	})

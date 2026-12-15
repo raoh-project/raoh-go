@@ -51,9 +51,9 @@ jobs:
           cache-dependency-path: |
             go.sum
             conformance/go.sum
-      - name: vet the runner
+      - name: vet and test the runner
         working-directory: conformance
-        run: go vet ./...
+        run: go vet ./... && go test ./...
       - run: scripts/conformance.sh
         env:
           RAOH_GO_VERSION: ${{ inputs.version }}

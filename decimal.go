@@ -334,8 +334,12 @@ func (d DecimalDecoder) Max(max Decimal) DecimalDecoder {
 }
 
 // Range requires a value from min to max, both included: out_of_range with
-// min, max and actual.
+// min, max and actual. It panics when min is above max as numbers compare, so
+// 1.00 to 1.0 is in order.
 func (d DecimalDecoder) Range(min, max Decimal) DecimalDecoder {
+	if min.Cmp(max) > 0 {
+		panic("raoh: min must not be greater than max")
+	}
 	return d.bound(func(v Decimal) bool { return v.Cmp(min) >= 0 && v.Cmp(max) <= 0 },
 		KeyOutOfRangeRange, "min", min, "max", max)
 }
